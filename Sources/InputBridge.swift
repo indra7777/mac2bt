@@ -137,19 +137,30 @@ final class InputBridge {
             (1 << CGEventType.scrollWheel.rawValue)
 
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
-        guard let tap = CGEvent.tapCreate(
+        let callback: CGEventTapCallBack = { _, type, event, refcon -> Unmanaged<CGEvent>? in
+            guard let refcon = refcon else { return Unmanaged.passUnretained(event) }
+            let bridge = Unmanaged<InputBridge>.fromOpaque(refcon).takeUnretainedValue()
+            return bridge.handleEvent(type: type, event: event)
+        }
+        // Try .cghidEventTap first so MacBook top-row Media/Volume keys are captured before macOS handles them;
+        // fall back to .cgSessionEventTap if needed.
+        let tap = CGEvent.tapCreate(
+            tap: .cghidEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: mask,
+            callback: callback,
+            userInfo: selfPtr
+        ) ?? CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
             eventsOfInterest: mask,
-            callback: { _, type, event, refcon -> Unmanaged<CGEvent>? in
-                guard let refcon = refcon else { return Unmanaged.passUnretained(event) }
-                let bridge = Unmanaged<InputBridge>.fromOpaque(refcon).takeUnretainedValue()
-                return bridge.handleEvent(type: type, event: event)
-            },
+            callback: callback,
             userInfo: selfPtr
-        ) else {
-            print("[ERROR] Failed to create CGEventTap. Verify Accessibility permission.")
+        )
+        guard let tap = tap else {
+            print("[ERROR] Failed to create CGEventTap. Verify System & App Protection Override.")
             return false
         }
 
