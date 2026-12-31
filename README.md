@@ -35,11 +35,14 @@ zsh ~/Projects/mac2bt/build.sh
 
 | Action | Trigger |
 | :--- | :--- |
-| **Mobile Keyboard ON** | `Control + Option + M` or Apple Shortcut `Mobile Keyboard ON` |
-| **Mobile Keyboard OFF** | `Control + Option + Esc` or Apple Shortcut `Mobile Keyboard OFF` |
+| **Start in background & ON** | Apple Shortcut `Mobile Keyboard ON` (or `Mac2BT --on`) |
+| **Stop & kill cleanly** | Apple Shortcut `Mobile Keyboard OFF` (or `Mac2BT --stop`) |
+| **Pause (stay in background)** | `Control + Option + Esc` (or `Mac2BT --off`) |
+| **Resume (when running)** | `Control + Option + M` |
 | **Toggle Focus** | Tap `Control + Option` together |
 | **Edge-Push** | Push cursor past the configured screen edge (default: `RIGHT`) |
-| **CLI Commands** | `l` live, `e` cycle edge (`RIGHT`/`LEFT`/`OFF`), `s` status, `m` wiggle cursor, `t` type `hi`, `q` quit |
+| **Status / Logs** | `Mac2BT --status` or `~/Library/Logs/mac2bt.log` |
+| **Interactive CLI Commands** | `l` live, `e` cycle edge (`RIGHT`/`LEFT`/`OFF`), `s` status, `m` wiggle cursor, `t` type `hi`, `q` quit |
 
 ## Install Apple Shortcuts
 
