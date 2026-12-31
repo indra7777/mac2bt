@@ -334,6 +334,72 @@ final class InputBridge {
 
     private func handleKey(event: CGEvent, isDown: Bool) {
         let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+        let flags = event.flags
+        let cmdOnly = flags.contains(.maskCommand) && !flags.contains(.maskControl) && !flags.contains(.maskAlternate) && !flags.contains(.maskShift)
+        let optOnly = flags.contains(.maskAlternate) && !flags.contains(.maskCommand) && !flags.contains(.maskControl) && !flags.contains(.maskShift)
+        let cmdCtrl = flags.contains(.maskCommand) && flags.contains(.maskControl) && !flags.contains(.maskAlternate) && !flags.contains(.maskShift)
+
+        // Android / Samsung One UI system & media shortcuts (active ONLY while controlling S25 FE)
+        if cmdOnly {
+            switch keyCode {
+            case 0x04: // Cmd + H -> Home
+                if isDown { server.sendConsumerTap(usage: KeyMap.Consumer.home) }
+                return
+            case 0x21: // Cmd + [ -> Back
+                if isDown { server.sendConsumerTap(usage: KeyMap.Consumer.back) }
+                return
+            case 0x30: // Cmd + Tab -> Recents / App Switcher (Alt + Tab on Android)
+                if isDown {
+                    server.sendKeyboardReport(modifier: KeyMap.modLeftAlt, keys: [0x2B])
+                } else {
+                    server.sendKeyboardReport(modifier: KeyMap.modLeftAlt, keys: [])
+                }
+                return
+            case 0x31: // Cmd + Space -> Play / Pause
+                if isDown { server.sendConsumerTap(usage: KeyMap.Consumer.playPause) }
+                return
+            case 0x7E: // Cmd + Up -> Volume Up
+                if isDown { server.sendConsumerTap(usage: KeyMap.Consumer.volumeUp) }
+                return
+            case 0x7D: // Cmd + Down -> Volume Down
+                if isDown { server.sendConsumerTap(usage: KeyMap.Consumer.volumeDown) }
+                return
+            case 0x1D: // Cmd + 0 -> Mute
+                if isDown { server.sendConsumerTap(usage: KeyMap.Consumer.mute) }
+                return
+            case 0x7B: // Cmd + Left -> Previous Track
+                if isDown { server.sendConsumerTap(usage: KeyMap.Consumer.prevTrack) }
+                return
+            case 0x7C: // Cmd + Right -> Next Track
+                if isDown { server.sendConsumerTap(usage: KeyMap.Consumer.nextTrack) }
+                return
+            default:
+                break
+            }
+        }
+
+        if optOnly {
+            switch keyCode {
+            case 0x7E: // Opt + Up -> Brightness Up
+                if isDown { server.sendConsumerTap(usage: KeyMap.Consumer.brightnessUp) }
+                return
+            case 0x7D: // Opt + Down -> Brightness Down
+                if isDown { server.sendConsumerTap(usage: KeyMap.Consumer.brightnessDown) }
+                return
+            default:
+                break
+            }
+        }
+
+        if cmdCtrl && keyCode == 0x03 { // Cmd + Ctrl + F -> Fullscreen ('f' in video players)
+            if isDown {
+                server.sendKeyboardReport(modifier: 0, keys: [0x09])
+            } else {
+                server.sendKeyboardReport(modifier: 0, keys: [])
+            }
+            return
+        }
+
         guard let hidCode = KeyMap.macToHID[keyCode] else { return }
 
         if isDown {
@@ -342,7 +408,7 @@ final class InputBridge {
             pressedHIDKeys.remove(hidCode)
         }
 
-        let mod = KeyMap.hidModifiers(from: event.flags, activeHIDKeys: pressedHIDKeys)
+        let mod = KeyMap.hidModifiers(from: flags, activeHIDKeys: pressedHIDKeys)
         server.sendKeyboardReport(modifier: mod, keys: Array(pressedHIDKeys))
     }
 

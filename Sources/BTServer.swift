@@ -155,6 +155,10 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
 
     /// Optional outgoing HID connect attempt (MacBook -> paired phone)
     func connectToPairedPhone(nameContains hint: String = "S25") {
+        if controlChannel != nil && interruptChannel != nil {
+            print("[INFO] Already connected on both HID channels (0x11 & 0x13).")
+            return
+        }
         let candidates = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice]) ?? retainedDevices
         guard let target = candidates.first(where: { ($0.name ?? "").localizedCaseInsensitiveContains(hint) }) else {
             print("[WARNING] No paired device matching '\(hint)' found.")
@@ -326,6 +330,32 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
         return true
     }
 
+    @discardableResult
+    func sendConsumerReport(usage: UInt16) -> Bool {
+        guard let channel = interruptChannel else {
+            print("[WARNING] Not connected — pair your S25 FE first.")
+            return false
+        }
+        // Bluetooth HID DATA | INPUT (0xA1), Report ID 3, 16-bit LE Consumer usage
+        var packet: [UInt8] = [
+            0xA1, 0x03,
+            UInt8(usage & 0xFF),
+            UInt8((usage >> 8) & 0xFF)
+        ]
+        let result = channel.writeSync(&packet, length: UInt16(packet.count))
+        if result != kIOReturnSuccess {
+            print(String(format: "[ERROR] sendConsumerReport failed: 0x%08X", result))
+            return false
+        }
+        return true
+    }
+
+    func sendConsumerTap(usage: UInt16) {
+        sendConsumerReport(usage: usage)
+        Thread.sleep(forTimeInterval: 0.025)
+        sendConsumerReport(usage: 0x0000)
+    }
+
     /// Demo helper: types "hi" using USB HID usages (0x0B='h', 0x0C='i').
     func sendTestText() {
         let sequence: [UInt8] = [0x0B, 0x0C] // "hi"
@@ -338,16 +368,17 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
         print("[OK] Sent test keystrokes: 'hi'")
     }
 
-    /// Demo helper: nudges the Android pointer right then left smoothly.
+    /// Demo helper: glides the Android pointer visibly right, pauses, then glides back left.
     func sendTestCursorMove() {
-        for _ in 0..<15 {
-            sendMouseReport(dx: 12, dy: 0)
+        for _ in 0..<22 {
+            sendMouseReport(dx: 14, dy: 0)
             Thread.sleep(forTimeInterval: 0.015)
         }
-        for _ in 0..<15 {
-            sendMouseReport(dx: -12, dy: 0)
+        Thread.sleep(forTimeInterval: 0.25)
+        for _ in 0..<22 {
+            sendMouseReport(dx: -14, dy: 0)
             Thread.sleep(forTimeInterval: 0.015)
         }
-        print("[OK] Sent test cursor wiggle (right -> left)")
+        print("[OK] Sent test cursor wiggle (right -> pause -> left)")
     }
 }

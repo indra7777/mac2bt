@@ -50,7 +50,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.4.0</string>
+    <string>0.5.0</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>NSHighResolutionCapable</key>
@@ -61,8 +61,14 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-echo "[BUILD] Ad-hoc signing Mac2BT.app..."
-codesign --force --deep --sign - "$APP_DIR"
+SIGN_IDENTITY="Mac2BT Local Signing"
+if security find-identity -p codesigning | grep -q "$SIGN_IDENTITY"; then
+  echo "[BUILD] Signing Mac2BT.app with persistent cert: $SIGN_IDENTITY"
+  codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_DIR"
+else
+  echo "[BUILD] Ad-hoc signing Mac2BT.app (persistent cert not found)..."
+  codesign --force --deep --sign - "$APP_DIR"
+fi
 
 INSTALL_DIR="/Applications/Mac2BT.app"
 if [[ -w "/Applications" ]]; then

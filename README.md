@@ -44,6 +44,24 @@ zsh ~/Projects/mac2bt/build.sh
 | **Status / Logs** | `Mac2BT --status` or `~/Library/Logs/mac2bt.log` |
 | **Interactive CLI Commands** | `l` live, `e` cycle edge (`RIGHT`/`LEFT`/`OFF`), `s` status, `m` wiggle cursor, `t` type `hi`, `q` quit |
 
+### Android & Media Shortcuts (while focused on S25 FE)
+
+| Shortcut | Action |
+| :--- | :--- |
+| `⌘H` | Home |
+| `⌘[` or `Esc` | Back |
+| `⌘Tab` | Recents / App Switcher |
+| `⌘S` | Screenshot (Samsung One UI) |
+| `⌘N` | Notifications |
+| `⌘L` | Lock Screen |
+| `⌘/` | Show All Android Keyboard Shortcuts |
+| `⌘⌃F` (or `F` in video apps) | Fullscreen |
+| `⌘Space` | Play / Pause |
+| `⌘↑` / `⌘↓` / `⌘0` | Volume Up / Down / Mute |
+| `⌘←` / `⌘→` | Previous / Next Track |
+| `⌥↑` / `⌥↓` | Brightness Up / Down |
+| `⌘C/V/X/Z/Y/A/T/W/R` | Android `Ctrl + ...` (Copy, Paste, Tabs, Reload) |
+
 ## Install Apple Shortcuts
 
 ```zsh

@@ -93,9 +93,28 @@ struct ControlWindowView: View {
                 .controlSize(.large)
             }
 
-            Text("Shortcuts:  ⌃⌥M = ON   •   ⌃⌥Esc = OFF   •   ⌃⌥ = Toggle")
+            Text("Mac2BT:  ⌃⌥M = ON  •  ⌃⌥Esc = OFF  •  ⌃⌥ = Toggle")
                 .font(.system(size: 10))
                 .foregroundColor(.secondary)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Android & Media Shortcuts (while on S25 FE)")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(.secondary)
+                Text("⌘H Home  •  ⌘[ / Esc Back  •  ⌘Tab Recents  •  ⌘S Screenshot")
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+                Text("⌘N Notifs  •  ⌘L Lock  •  ⌘/ Help  •  ⌘⌃F Fullscreen")
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+                Text("⌘Space Play/Pause  •  ⌘↑/↓ Vol  •  ⌘0 Mute  •  ⌥↑/↓ Bright")
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
+            .background(Color.secondary.opacity(0.06))
+            .cornerRadius(8)
 
             HStack(spacing: 8) {
                 Button("Edge: \(state.edgeSide.rawValue.uppercased())", action: onCycleEdge)
@@ -118,7 +137,7 @@ struct ControlWindowView: View {
             }
         }
         .padding(18)
-        .frame(width: 340)
+        .frame(width: 400)
     }
 
     private func statusRow(icon: String, label: String, value: String, color: Color) -> some View {
@@ -255,7 +274,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
             )
             let hosting = NSHostingView(rootView: view)
             let win = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 340, height: 340),
+                contentRect: NSRect(x: 0, y: 0, width: 400, height: 420),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false

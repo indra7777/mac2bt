@@ -8,15 +8,13 @@ enum KeyMap {
     static let modLeftAlt: UInt8   = 0x04
     static let modLeftGUI: UInt8   = 0x08
 
-    /// Keys where macOS Cmd should translate to Android Ctrl (copy/paste/select-all/tabs)
+    /// Keys where macOS Cmd should translate to Android Ctrl (editing & browser tabs).
+    /// Note: N (Notifications), S (Screenshot), L (Lock), F (Search), / (Shortcuts Help)
+    /// intentionally pass through as Android Meta (GUI) shortcuts!
     private static let cmdToCtrlHIDKeys: Set<UInt8> = [
         0x04, // A (Select All)
         0x06, // C (Copy)
-        0x09, // F (Find)
-        0x0F, // L (Address bar)
-        0x11, // N (New)
         0x15, // R (Reload)
-        0x16, // S (Save)
         0x17, // T (New tab)
         0x19, // V (Paste)
         0x1A, // W (Close tab)
@@ -24,6 +22,21 @@ enum KeyMap {
         0x1C, // Y (Redo)
         0x1D  // Z (Undo)
     ]
+
+    /// USB HID Consumer Control usages (Report ID 3, Usage Page 0x0C)
+    enum Consumer {
+        static let home: UInt16           = 0x0223 // AC Home
+        static let back: UInt16           = 0x0224 // AC Back
+        static let search: UInt16         = 0x0221 // AC Search
+        static let playPause: UInt16      = 0x00CD // Play / Pause
+        static let nextTrack: UInt16      = 0x00B5 // Scan Next Track
+        static let prevTrack: UInt16      = 0x00B6 // Scan Previous Track
+        static let mute: UInt16           = 0x00E2 // Mute
+        static let volumeUp: UInt16       = 0x00E9 // Volume Increment
+        static let volumeDown: UInt16     = 0x00EA // Volume Decrement
+        static let brightnessUp: UInt16   = 0x006F // Brightness Increment
+        static let brightnessDown: UInt16 = 0x0070 // Brightness Decrement
+    }
 
     /// macOS CGKeyCode (ANSI) -> USB HID Keyboard/Keypad Usage ID
     static let macToHID: [CGKeyCode: UInt8] = [
