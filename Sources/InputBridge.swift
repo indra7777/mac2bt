@@ -195,9 +195,16 @@ final class InputBridge {
 
     // MARK: - Mode Switching
 
+    private var lastAutoReconnectAttempt: Date = .distantPast
+
     func switchToPhone(reason: String) {
         guard !isControllingPhone else { return }
         guard server.isConnected else {
+            let now = Date()
+            if now.timeIntervalSince(lastAutoReconnectAttempt) < 8.0 {
+                return
+            }
+            lastAutoReconnectAttempt = now
             pendingSwitchAfterConnect = true
             FocusHUD.shared.showStatus("↻ Connecting \(server.selectedDeviceName)...")
             print("[INFO] Not connected — auto-reconnecting to \(server.selectedDeviceName)...")
@@ -324,7 +331,7 @@ final class InputBridge {
             }
         }
 
-        // 2. If currently on Mac, check for screen-edge push into S25 FE
+        // 2. If currently on Mac, check for screen-edge push into S25 FE (only when already connected!)
         if !isControllingPhone {
             if edgeSide != .off && server.isConnected &&
                 (type == .mouseMoved || type == .leftMouseDragged) {
