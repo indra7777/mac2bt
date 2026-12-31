@@ -110,6 +110,13 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
         var handle: BluetoothSDPServiceRecordHandle = 0
         record.getHandle(&handle)
         print(String(format: "[OK] Published HID SDP   : handle 0x%08X (UUID 0x1124)", handle))
+
+        // 4. Arm IOBluetoothCoreBluetoothCoordinator's connectL2CAPCallback on paired phone(s)
+        //    Without calling openConnection() once, macOS 27's CBClassicPeer immediately closes
+        //    incoming PSM 0x11/0x13 channels with "No known channel with psm 17/19".
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.armPairedPhoneCallbacks()
+        }
         return true
     }
 
@@ -155,6 +162,17 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
         let intr = interruptChannel?.device?.nameOrAddress ?? "not connected"
         print("[STATUS] Control (0x11)   : \(ctrl)")
         print("[STATUS] Interrupt (0x13) : \(intr)")
+    }
+
+    /// Call openConnection() once on each paired phone entry so macOS 27 installs
+    /// connectL2CAPCallback on CBClassicPeer before incoming HID channels arrive.
+    func armPairedPhoneCallbacks(nameContains hint: String = "S25") {
+        let targets = retainedDevices.filter { ($0.name ?? "").localizedCaseInsensitiveContains(hint) }
+        for target in targets {
+            let r = target.openConnection(nil, withPageTimeout: 4000, authenticationRequired: false)
+            print(String(format: "[INFO] Armed ACL/callback for %@ (0x%08X, connected=%@)",
+                         target.nameOrAddress ?? "device", r, target.isConnected() ? "yes" : "no"))
+        }
     }
 
     private var isConnectingOutgoing = false
