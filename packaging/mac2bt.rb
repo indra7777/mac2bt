@@ -7,7 +7,7 @@ cask "mac2bt" do
   desc "Control Samsung Galaxy phones (or DeX) using MacBook keyboard and trackpad over Bluetooth HID"
   homepage "https://github.com/indra7777/mac2bt"
 
-  depends_on macos: ">= :ventura"
+  depends_on macos: :ventura
 
   app "Mac2BT.app"
 
