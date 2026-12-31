@@ -124,8 +124,45 @@ enum KeyMap {
         0x7C: 0x4F, // Right Arrow
         0x7B: 0x50, // Left Arrow
         0x7D: 0x51, // Down Arrow
-        0x7E: 0x52  // Up Arrow
+        0x7E: 0x52, // Up Arrow
+
+        // Numpad
+        0x47: 0x53, // Num Lock / Clear
+        0x4B: 0x54, // Keypad /
+        0x43: 0x55, // Keypad *
+        0x4E: 0x56, // Keypad -
+        0x45: 0x57, // Keypad +
+        0x4C: 0x58, // Keypad Enter
+        0x53: 0x59, // Keypad 1
+        0x54: 0x5A, // Keypad 2
+        0x55: 0x5B, // Keypad 3
+        0x56: 0x5C, // Keypad 4
+        0x57: 0x5D, // Keypad 5
+        0x58: 0x5E, // Keypad 6
+        0x59: 0x5F, // Keypad 7
+        0x5B: 0x60, // Keypad 8
+        0x5C: 0x61, // Keypad 9
+        0x52: 0x62, // Keypad 0
+        0x41: 0x63, // Keypad .
+        0x51: 0x67  // Keypad =
     ]
+
+    /// Map macOS NX_KEYTYPE media key codes (from NSEvent subtype 8) to HID Consumer usages.
+    static func consumerUsage(forNXKeyType keyType: Int) -> UInt16? {
+        switch keyType {
+        case 0:  return Consumer.volumeUp       // NX_KEYTYPE_SOUND_UP
+        case 1:  return Consumer.volumeDown     // NX_KEYTYPE_SOUND_DOWN
+        case 2:  return Consumer.brightnessUp   // NX_KEYTYPE_BRIGHTNESS_UP
+        case 3:  return Consumer.brightnessDown // NX_KEYTYPE_BRIGHTNESS_DOWN
+        case 7:  return Consumer.mute           // NX_KEYTYPE_MUTE
+        case 16: return Consumer.playPause      // NX_KEYTYPE_PLAY
+        case 17: return Consumer.nextTrack      // NX_KEYTYPE_NEXT
+        case 18: return Consumer.prevTrack      // NX_KEYTYPE_PREVIOUS
+        case 19: return Consumer.nextTrack      // NX_KEYTYPE_FAST
+        case 20: return Consumer.prevTrack      // NX_KEYTYPE_REWIND
+        default: return nil
+        }
+    }
 
     /// Convert macOS modifier flags to USB HID modifier byte, mapping Cmd+editing keys -> Ctrl.
     static func hidModifiers(from flags: CGEventFlags, activeHIDKeys: Set<UInt8>) -> UInt8 {

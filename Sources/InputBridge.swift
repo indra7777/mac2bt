@@ -26,6 +26,24 @@ final class InputBridge {
     private(set) var isControllingPhone = false
     private(set) var edgeSide: EdgeSide = .right
 
+    var cursorSpeed: Double {
+        get {
+            let v = UserDefaults.standard.double(forKey: "mac2bt.cursorSpeed")
+            return v > 0 ? v : 1.0
+        }
+        set { UserDefaults.standard.set(newValue, forKey: "mac2bt.cursorSpeed") }
+    }
+
+    var naturalScroll: Bool {
+        get {
+            if UserDefaults.standard.object(forKey: "mac2bt.naturalScroll") == nil { return true }
+            return UserDefaults.standard.bool(forKey: "mac2bt.naturalScroll")
+        }
+        set { UserDefaults.standard.set(newValue, forKey: "mac2bt.naturalScroll") }
+    }
+
+    var onFocusChanged: ((Bool) -> Void)?
+
     // Hotkey chord detection: press & release Control + Option alone to toggle
     private var toggleChordArmed = false
     private var toggleChordInterrupted = false
@@ -47,6 +65,14 @@ final class InputBridge {
 
     init(server: BTServer) {
         self.server = server
+        // Safety: auto-release cursor back to MacBook on sleep or screen lock
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        wsCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.switchToMac(reason: "Mac sleeping")
+        }
+        wsCenter.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.switchToMac(reason: "Screen locked/asleep")
+        }
     }
 
     func cycleEdgeSide() {
@@ -78,6 +104,7 @@ final class InputBridge {
             (1 << CGEventType.keyDown.rawValue) |
             (1 << CGEventType.keyUp.rawValue) |
             (1 << CGEventType.flagsChanged.rawValue) |
+            (1 << 14) | // NX_SYSDEFINED (MacBook top-row Media & Brightness keys)
             (1 << CGEventType.mouseMoved.rawValue) |
             (1 << CGEventType.leftMouseDown.rawValue) |
             (1 << CGEventType.leftMouseUp.rawValue) |
@@ -156,6 +183,8 @@ final class InputBridge {
         returnEdgeOvershoot = 0
         virtualX = (edgeSide == .left) ? assumedPhoneWidth : 0
         CGDisplayHideCursor(CGMainDisplayID())
+        onFocusChanged?(true)
+        FocusHUD.shared.show(toPhone: true, deviceName: server.connectedDeviceName)
         print("[FOCUS] -> S25 FE (\(reason)) | Press Control+Option to return to Mac")
     }
 
@@ -177,6 +206,8 @@ final class InputBridge {
 
         CGWarpMouseCursorPosition(frozenMacPoint)
         CGDisplayShowCursor(CGMainDisplayID())
+        onFocusChanged?(false)
+        FocusHUD.shared.show(toPhone: false, deviceName: server.connectedDeviceName)
         print("[FOCUS] <- MacBook (\(reason))")
     }
 
@@ -299,12 +330,25 @@ final class InputBridge {
             activeButtons &= ~0x04
             server.sendMouseReport(buttons: activeButtons)
         case .scrollWheel:
-            let dy = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
-            let clamped = clampInt8(dy)
-            if clamped != 0 {
-                server.sendMouseReport(buttons: activeButtons, dx: 0, dy: 0, wheel: clamped)
+            let rawV = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
+            let vSign: Int64 = naturalScroll ? 1 : -1
+            let clampedV = clampInt8(rawV * vSign)
+            if clampedV != 0 {
+                server.sendMouseReport(buttons: activeButtons, dx: 0, dy: 0, wheel: clampedV)
             }
         default:
+            // Forward MacBook top-row Media & Brightness keys (NX_SYSDEFINED subtype 8)
+            if type.rawValue == 14, let nsEvent = NSEvent(cgEvent: event), nsEvent.subtype.rawValue == 8 {
+                let data1 = nsEvent.data1
+                let keyCode = (data1 & 0xFFFF0000) >> 16
+                let keyFlags = data1 & 0x0000FFFF
+                let isKeyDown = ((keyFlags & 0xFF00) >> 8) == 0x0A
+                if isKeyDown, let usage = KeyMap.consumerUsage(forNXKeyType: keyCode) {
+                    DispatchQueue.global(qos: .userInteractive).async { [weak self] in
+                        self?.server.sendConsumerTap(usage: usage)
+                    }
+                }
+            }
             break
         }
 
@@ -419,8 +463,8 @@ final class InputBridge {
     }
 
     private func handleMouseMove(event: CGEvent) {
-        let rawDX = event.getDoubleValueField(.mouseEventDeltaX)
-        let rawDY = event.getDoubleValueField(.mouseEventDeltaY)
+        let rawDX = event.getDoubleValueField(.mouseEventDeltaX) * cursorSpeed
+        let rawDY = event.getDoubleValueField(.mouseEventDeltaY) * cursorSpeed
         let dx = Int(rawDX.rounded())
         let dy = Int(rawDY.rounded())
         if dx == 0 && dy == 0 { return }

@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import IOBluetooth
 
 final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
@@ -23,6 +24,36 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
 
     var isConnected: Bool {
         interruptChannel != nil
+    }
+
+    var connectedDeviceName: String {
+        interruptChannel?.device?.name ?? activeDevice?.name ?? selectedDeviceName
+    }
+
+    var selectedDeviceAddress: String? {
+        get { UserDefaults.standard.string(forKey: "mac2bt.selectedDeviceAddress") }
+        set { UserDefaults.standard.set(newValue, forKey: "mac2bt.selectedDeviceAddress") }
+    }
+
+    var selectedDeviceName: String {
+        if let addr = selectedDeviceAddress,
+           let match = uniquePairedDevices().first(where: { $0.addressString == addr }) {
+            return match.name ?? addr
+        }
+        return "S25 FE"
+    }
+
+    func uniquePairedDevices() -> [IOBluetoothDevice] {
+        let all = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice]) ?? retainedDevices
+        var seen = Set<String>()
+        var result: [IOBluetoothDevice] = []
+        for dev in all {
+            let key = dev.addressString ?? dev.nameOrAddress ?? UUID().uuidString
+            if seen.insert(key).inserted {
+                result.append(dev)
+            }
+        }
+        return result
     }
 
     func start() -> Bool {
@@ -111,11 +142,22 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
         record.getHandle(&handle)
         print(String(format: "[OK] Published HID SDP   : handle 0x%08X (UUID 0x1124)", handle))
 
-        // 4. Prime IOBluetooth's internal connectL2CAPCallback on paired phone (proven v0.4.0 behavior)
-        //    Running openL2CAPChannelSync once on a background thread installs connectL2CAPCallback
-        //    so incoming PSM 0x11/0x13 connections from the S25 FE are accepted cleanly on macOS 27.
+        // 4. Prime IOBluetooth's internal connectL2CAPCallback on paired phone
         DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.5) { [weak self] in
             self?.connectToPairedPhone()
+        }
+
+        // 5. Re-prime automatically when Mac wakes from sleep
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self = self else { return }
+            print("[WAKE] Mac woke from sleep — refreshing Bluetooth HID...")
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 1.5) {
+                self.connectToPairedPhone()
+            }
         }
         return true
     }
@@ -177,7 +219,13 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
             return
         }
         let candidates = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice]) ?? retainedDevices
-        let targets = candidates.filter { ($0.name ?? "").localizedCaseInsensitiveContains(hint) }
+        let targets: [IOBluetoothDevice]
+        if let savedAddr = selectedDeviceAddress {
+            let exact = candidates.filter { $0.addressString == savedAddr }
+            targets = exact.isEmpty ? candidates.filter { ($0.name ?? "").localizedCaseInsensitiveContains(hint) } : exact
+        } else {
+            targets = candidates.filter { ($0.name ?? "").localizedCaseInsensitiveContains(hint) }
+        }
         guard !targets.isEmpty else {
             print("[WARNING] No paired device matching '\(hint)' found.")
             return

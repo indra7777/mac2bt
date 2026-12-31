@@ -26,10 +26,13 @@ swiftc \
   -framework ApplicationServices \
   -framework CoreGraphics \
   -framework IOBluetooth \
+  -framework ServiceManagement \
   "$ROOT_DIR/Sources/HIDDescriptor.swift" \
   "$ROOT_DIR/Sources/KeyMap.swift" \
   "$ROOT_DIR/Sources/BTServer.swift" \
+  "$ROOT_DIR/Sources/HUDWindow.swift" \
   "$ROOT_DIR/Sources/InputBridge.swift" \
+  "$ROOT_DIR/Sources/Updater.swift" \
   "$ROOT_DIR/Sources/MenuBarApp.swift" \
   "$ROOT_DIR/Sources/main.swift" \
   -o "$BIN_DIR/Mac2BT"
@@ -50,7 +53,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.5.5</string>
+    <string>0.6.0</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>NSHighResolutionCapable</key>

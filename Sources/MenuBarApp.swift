@@ -2,13 +2,19 @@ import AppKit
 import SwiftUI
 import Foundation
 import ApplicationServices
+import ServiceManagement
 
 final class AppState: ObservableObject {
     @Published var btConnected = false
     @Published var phoneActive = false
     @Published var permissionOK = false
     @Published var edgeSide: EdgeSide = .right
-    @Published var lastAction = "Ready"
+    @Published var cursorSpeed: Double = 1.0
+    @Published var naturalScroll: Bool = true
+    @Published var launchAtLogin: Bool = false
+    @Published var selectedDeviceName: String = "S25 FE"
+    @Published var updateStatus: String = ""
+    @Published var updateAvailableVersion: String?
 }
 
 struct ControlWindowView: View {
@@ -21,6 +27,11 @@ struct ControlWindowView: View {
     let onTestCursor: () -> Void
     let onTestText: () -> Void
     let onOpenPermissions: () -> Void
+    let onToggleNaturalScroll: () -> Void
+    let onCycleSpeed: () -> Void
+    let onToggleLaunchAtLogin: () -> Void
+    let onCheckUpdates: () -> Void
+    let onInstallUpdate: () -> Void
     let onOpenLog: () -> Void
     let onQuit: () -> Void
 
@@ -36,7 +47,7 @@ struct ControlWindowView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Mac2BT")
                         .font(.system(size: 20, weight: .bold))
-                    Text("MacBook → Samsung S25 FE")
+                    Text("MacBook → \(state.selectedDeviceName)")
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
                 }
@@ -118,17 +129,42 @@ struct ControlWindowView: View {
 
             HStack(spacing: 8) {
                 Button("Edge: \(state.edgeSide.rawValue.uppercased())", action: onCycleEdge)
+                Button(String(format: "Speed: %.2gx", state.cursorSpeed), action: onCycleSpeed)
+                Button(state.naturalScroll ? "Scroll: Natural" : "Scroll: Classic", action: onToggleNaturalScroll)
                 Spacer()
                 Button("Connect", action: onConnect)
-                Button("Test Cursor", action: onTestCursor)
-                Button("Type 'hi'", action: onTestText)
             }
             .controlSize(.small)
+
+            HStack(spacing: 8) {
+                Button("Test Cursor", action: onTestCursor)
+                Button("Type 'hi'", action: onTestText)
+                Spacer()
+                Toggle("Launch at Login", isOn: Binding(
+                    get: { state.launchAtLogin },
+                    set: { _ in onToggleLaunchAtLogin() }
+                ))
+                .toggleStyle(.checkbox)
+                .font(.system(size: 11))
+            }
+            .controlSize(.small)
+
+            if let ver = state.updateAvailableVersion {
+                Button(action: onInstallUpdate) {
+                    Label("Install Update (v\(ver)) & Relaunch", systemImage: "arrow.down.circle.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
 
             Divider()
 
             HStack {
                 Button("Open Log", action: onOpenLog)
+                    .buttonStyle(.link)
+                    .font(.system(size: 11))
+                Button(state.updateStatus.isEmpty ? "Check for Updates" : state.updateStatus, action: onCheckUpdates)
                     .buttonStyle(.link)
                     .font(.system(size: 11))
                 Spacer()
@@ -137,7 +173,7 @@ struct ControlWindowView: View {
             }
         }
         .padding(18)
-        .frame(width: 400)
+        .frame(width: 420)
     }
 
     private func statusRow(icon: String, label: String, value: String, color: Color) -> some View {
@@ -177,9 +213,11 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     private let onItem = NSMenuItem(title: "Mobile Keyboard ON  (⌃⌥M)", action: #selector(turnOn), keyEquivalent: "")
     private let offItem = NSMenuItem(title: "Mobile Keyboard OFF (⌃⌥Esc)", action: #selector(turnOff), keyEquivalent: "")
     private let edgeItem = NSMenuItem(title: "Edge-Push: RIGHT", action: #selector(cycleEdge), keyEquivalent: "")
-    private let connectItem = NSMenuItem(title: "Connect to S25 FE", action: #selector(connectPhone), keyEquivalent: "")
+    private let connectItem = NSMenuItem(title: "Connect to Phone", action: #selector(connectPhone), keyEquivalent: "")
+    private let deviceMenuItem = NSMenuItem(title: "Target Device", action: nil, keyEquivalent: "")
     private let testCursorItem = NSMenuItem(title: "Test: Wiggle Phone Cursor", action: #selector(testCursor), keyEquivalent: "")
     private let testTextItem = NSMenuItem(title: "Test: Type 'hi'", action: #selector(testText), keyEquivalent: "")
+    private let checkUpdatesItem = NSMenuItem(title: "Check for Updates...", action: #selector(checkUpdates), keyEquivalent: "")
     private let logItem = NSMenuItem(title: "Open Log File", action: #selector(openLog), keyEquivalent: "")
     private let quitItem = NSMenuItem(title: "Quit Mac2BT", action: #selector(quitApp), keyEquivalent: "q")
 
@@ -218,7 +256,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         btStatusItem.isEnabled = false
         focusStatusItem.isEnabled = false
 
-        [showWindowItem, permStatusItem, onItem, offItem, edgeItem, connectItem, testCursorItem, testTextItem, logItem, quitItem].forEach {
+        [showWindowItem, permStatusItem, onItem, offItem, edgeItem, connectItem, testCursorItem, testTextItem, checkUpdatesItem, logItem, quitItem].forEach {
             $0.target = self
         }
 
@@ -231,12 +269,16 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         menu.addItem(offItem)
         menu.addItem(edgeItem)
         menu.addItem(.separator())
+        menu.addItem(deviceMenuItem)
         menu.addItem(connectItem)
         menu.addItem(testCursorItem)
         menu.addItem(testTextItem)
         menu.addItem(.separator())
+        menu.addItem(checkUpdatesItem)
         menu.addItem(logItem)
         menu.addItem(quitItem)
+
+        rebuildDeviceSubmenu()
 
         item.menu = menu
 
@@ -269,12 +311,17 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
                 onTestCursor: { [weak self] in self?.testCursor() },
                 onTestText: { [weak self] in self?.testText() },
                 onOpenPermissions: { [weak self] in self?.openPermissionSettings() },
+                onToggleNaturalScroll: { [weak self] in self?.toggleNaturalScroll() },
+                onCycleSpeed: { [weak self] in self?.cycleSpeed() },
+                onToggleLaunchAtLogin: { [weak self] in self?.toggleLaunchAtLogin() },
+                onCheckUpdates: { [weak self] in self?.checkUpdates() },
+                onInstallUpdate: { [weak self] in self?.installUpdate() },
                 onOpenLog: { [weak self] in self?.openLog() },
                 onQuit: { [weak self] in self?.quitApp() }
             )
             let hosting = NSHostingView(rootView: view)
             let win = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 400, height: 420),
+                contentRect: NSRect(x: 0, y: 0, width: 420, height: 470),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false
@@ -304,6 +351,10 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         state.phoneActive = phoneActive
         state.permissionOK = trusted
         state.edgeSide = inputBridge.edgeSide
+        state.cursorSpeed = inputBridge.cursorSpeed
+        state.naturalScroll = inputBridge.naturalScroll
+        state.selectedDeviceName = server.connectedDeviceName
+        state.launchAtLogin = (SMAppService.mainApp.status == .enabled)
 
         if let button = statusItem?.button {
             if let logo = menuBarLogo {
@@ -371,6 +422,88 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     @objc private func testText() {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             self?.server.sendTestText()
+        }
+    }
+
+    private func rebuildDeviceSubmenu() {
+        let sub = NSMenu()
+        let devices = server.uniquePairedDevices()
+        if devices.isEmpty {
+            let empty = NSMenuItem(title: "No paired Bluetooth devices", action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            sub.addItem(empty)
+        } else {
+            for dev in devices {
+                let title = dev.name ?? dev.addressString ?? "Unknown"
+                let item = NSMenuItem(title: title, action: #selector(selectDevice(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = dev.addressString
+                if let saved = server.selectedDeviceAddress, saved == dev.addressString {
+                    item.state = .on
+                }
+                sub.addItem(item)
+            }
+        }
+        deviceMenuItem.submenu = sub
+    }
+
+    @objc private func selectDevice(_ sender: NSMenuItem) {
+        if let addr = sender.representedObject as? String {
+            server.selectedDeviceAddress = addr
+            rebuildDeviceSubmenu()
+            refresh()
+        }
+    }
+
+    private func toggleNaturalScroll() {
+        inputBridge.naturalScroll.toggle()
+        refresh()
+    }
+
+    private func cycleSpeed() {
+        let speeds = [0.75, 1.0, 1.5, 2.0]
+        let idx = speeds.firstIndex(where: { abs($0 - inputBridge.cursorSpeed) < 0.05 }) ?? 1
+        inputBridge.cursorSpeed = speeds[(idx + 1) % speeds.count]
+        refresh()
+    }
+
+    private func toggleLaunchAtLogin() {
+        do {
+            if SMAppService.mainApp.status == .enabled {
+                try SMAppService.mainApp.unregister()
+            } else {
+                try SMAppService.mainApp.register()
+            }
+        } catch {
+            print("[WARNING] Launch at Login toggle failed: \(error)")
+        }
+        refresh()
+    }
+
+    @objc private func checkUpdates() {
+        state.updateStatus = "Checking..."
+        Updater.checkForUpdates { [weak self] result in
+            guard let self = self else { return }
+            switch result {
+            case .upToDate(let current):
+                self.state.updateAvailableVersion = nil
+                self.state.updateStatus = "Up to date (v\(current))"
+            case .updateAvailable(_, let latest, _):
+                self.state.updateAvailableVersion = latest
+                self.state.updateStatus = "Update v\(latest) ready"
+                self.showWindow()
+            case .error(let msg):
+                self.state.updateStatus = "Update check failed"
+                print("[WARNING] Update check: \(msg)")
+            }
+        }
+    }
+
+    private func installUpdate() {
+        state.updateStatus = "Updating..."
+        Updater.pullRebuildAndRelaunch { [weak self] err in
+            self?.state.updateStatus = "Update failed"
+            print("[ERROR] \(err)")
         }
     }
 
