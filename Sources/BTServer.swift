@@ -153,10 +153,16 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
         print("[STATUS] Interrupt (0x13) : \(intr)")
     }
 
-    /// Optional outgoing HID connect attempt (MacBook -> paired phone)
+    private var isConnectingOutgoing = false
+
+    /// Clean single-shot outgoing HID connect attempt (no infinite IOBluetooth retry loop)
     func connectToPairedPhone(nameContains hint: String = "S25") {
         if controlChannel != nil && interruptChannel != nil {
             print("[INFO] Already connected on both HID channels (0x11 & 0x13).")
+            return
+        }
+        guard !isConnectingOutgoing else {
+            print("[INFO] Connection attempt already in progress...")
             return
         }
         let candidates = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice]) ?? retainedDevices
@@ -165,25 +171,38 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
             return
         }
         activeDevice = target
-        if !retainedDevices.contains(where: { $0.addressString == target.addressString }) {
+        if let addr = target.addressString, !retainedDevices.contains(where: { $0.addressString == addr }) {
             retainedDevices.append(target)
         }
-        print("[INFO] Opening outgoing HID channels to \(target.nameOrAddress ?? "device")...")
+        isConnectingOutgoing = true
+        print("[INFO] Requesting HID channels to \(target.nameOrAddress ?? "device")...")
 
         var ctrl: IOBluetoothL2CAPChannel?
-        let r1 = target.openL2CAPChannelSync(&ctrl, withPSM: BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDControl), delegate: self)
-        print(String(format: "[INFO] Outgoing Control (0x11)   result: 0x%08X", r1))
-        if r1 == kIOReturnSuccess, let ctrl = ctrl {
-            controlChannel = ctrl
-            print("[CONNECT] Control channel (0x0011) opened (outgoing)!")
-        }
+        let r1 = target.openL2CAPChannelAsync(&ctrl, withPSM: BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDControl), delegate: self)
+        print(String(format: "[INFO] Async Control (0x11)   result: 0x%08X", r1))
 
-        var intr: IOBluetoothL2CAPChannel?
-        let r2 = target.openL2CAPChannelSync(&intr, withPSM: BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDInterrupt), delegate: self)
-        print(String(format: "[INFO] Outgoing Interrupt (0x13) result: 0x%08X", r2))
-        if r2 == kIOReturnSuccess, let intr = intr {
-            interruptChannel = intr
-            print("[CONNECT] Interrupt channel (0x0013) opened (outgoing)! Ready.")
+        // Open Interrupt channel slightly after Control per Bluetooth HID spec
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self, weak target] in
+            guard let self = self, let target = target else { return }
+            if self.interruptChannel == nil {
+                var intr: IOBluetoothL2CAPChannel?
+                let r2 = target.openL2CAPChannelAsync(&intr, withPSM: BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDInterrupt), delegate: self)
+                print(String(format: "[INFO] Async Interrupt (0x13) result: 0x%08X", r2))
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
+                self?.isConnectingOutgoing = false
+            }
+        }
+    }
+
+    func l2capChannelOpenComplete(_ l2capChannel: IOBluetoothL2CAPChannel!, status error: IOReturn) {
+        if error != kIOReturnSuccess {
+            print(String(format: "[WARNING] L2CAP PSM 0x%04X open failed: 0x%08X", l2capChannel?.psm ?? 0, error))
+            l2capChannel?.close()
+            return
+        }
+        if let ch = l2capChannel {
+            handleOpenedHIDChannel(ch)
         }
     }
 

@@ -295,6 +295,11 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         let phoneActive = inputBridge.isControllingPhone
         let trusted = AXIsProcessTrusted()
 
+        // Automatically activate live hotkeys the instant permission is granted (no restart needed!)
+        if trusted && !inputBridge.isRunning {
+            _ = inputBridge.start()
+        }
+
         state.btConnected = btConnected
         state.phoneActive = phoneActive
         state.permissionOK = trusted
