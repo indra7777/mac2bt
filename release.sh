@@ -2,6 +2,10 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
+if [[ -n "${1:-}" ]]; then
+  NEW_VER="${1#v}"
+  sed -i '' "/CFBundleShortVersionString/{n;s|<string>.*</string>|<string>${NEW_VER}</string>|;}" "$ROOT_DIR/build.sh"
+fi
 zsh "$ROOT_DIR/build.sh"
 
 VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$ROOT_DIR/build/Mac2BT.app/Contents/Info.plist")

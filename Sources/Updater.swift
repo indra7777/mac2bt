@@ -11,9 +11,10 @@ enum UpdateCheckResult {
 enum Updater {
     static let repoSlug = "indra7777/mac2bt"
     static let repoDir  = "/Users/jamamacbook/Projects/mac2bt"
+    private static var latestZipURL: URL?
 
     static var currentVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.6.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.6.7"
     }
 
     static func checkForUpdates(completion: @escaping (UpdateCheckResult) -> Void) {
@@ -33,6 +34,11 @@ enum Updater {
                let tag = json["tag_name"] as? String {
                 let latest = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
                 let notes = (json["body"] as? String) ?? ""
+                if let assets = json["assets"] as? [[String: Any]],
+                   let zipAsset = assets.first(where: { ($0["name"] as? String)?.hasSuffix(".zip") == true }),
+                   let dl = zipAsset["browser_download_url"] as? String {
+                    latestZipURL = URL(string: dl)
+                }
                 DispatchQueue.main.async {
                     if isVersion(latest, newerThan: currentVersion) {
                         completion(.updateAvailable(current: currentVersion, latest: latest, notes: notes))
@@ -65,9 +71,19 @@ enum Updater {
         return .upToDate(current: currentVersion)
     }
 
-    /// Pulls latest changes from GitHub, rebuilds with persistent cert, and relaunches Mac2BT.
+    /// Updates via GitHub Release zip (works for Homebrew/standalone installs) or local git + build.sh, then relaunches cleanly.
     static func pullRebuildAndRelaunch(onError: @escaping (String) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
+            if let zipURL = latestZipURL, installFromReleaseZip(zipURL) {
+                relaunchUpdatedApp()
+                return
+            }
+
+            guard FileManager.default.fileExists(atPath: "\(repoDir)/.git") else {
+                DispatchQueue.main.async { onError("No release zip or local repo found. Run: brew upgrade --cask mac2bt") }
+                return
+            }
+
             let (pullCode, pullOut) = runShell("/usr/bin/git", ["-C", repoDir, "pull", "--ff-only", "origin", "main"])
             guard pullCode == 0 else {
                 DispatchQueue.main.async { onError("git pull failed: \(pullOut)") }
@@ -80,16 +96,40 @@ enum Updater {
                 return
             }
 
-            // Relaunch updated app cleanly after a short delay
-            let script = "sleep 0.8; open -a /Applications/Mac2BT.app"
-            let relaunch = Process()
-            relaunch.executableURL = URL(fileURLWithPath: "/bin/zsh")
-            relaunch.arguments = ["-c", script]
-            try? relaunch.run()
+            relaunchUpdatedApp()
+        }
+    }
 
-            DispatchQueue.main.async {
-                NSApplication.shared.terminate(nil)
-            }
+    private static func installFromReleaseZip(_ url: URL) -> Bool {
+        let tmpZip = "/tmp/Mac2BT-update.zip"
+        let tmpDir = "/tmp/Mac2BT-update"
+        _ = runShell("/bin/rm", ["-rf", tmpZip, tmpDir])
+        let (dlCode, _) = runShell("/usr/bin/curl", ["-fsSL", "-L", url.absoluteString, "-o", tmpZip])
+        guard dlCode == 0 else { return false }
+
+        let (unzipCode, _) = runShell("/usr/bin/ditto", ["-x", "-k", tmpZip, tmpDir])
+        guard unzipCode == 0,
+              FileManager.default.fileExists(atPath: "\(tmpDir)/Mac2BT.app/Contents/MacOS/Mac2BT") else {
+            return false
+        }
+
+        let (rmCode, _) = runShell("/bin/rm", ["-rf", "/Applications/Mac2BT.app"])
+        guard rmCode == 0 else { return false }
+        let (cpCode, _) = runShell("/bin/cp", ["-R", "\(tmpDir)/Mac2BT.app", "/Applications/Mac2BT.app"])
+        _ = runShell("/bin/rm", ["-rf", tmpZip, tmpDir])
+        return cpCode == 0
+    }
+
+    private static func relaunchUpdatedApp() {
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let script = "while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done; open -n -a /Applications/Mac2BT.app"
+        let relaunch = Process()
+        relaunch.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        relaunch.arguments = ["-c", script]
+        try? relaunch.run()
+
+        DispatchQueue.main.async {
+            NSApplication.shared.terminate(nil)
         }
     }
 
