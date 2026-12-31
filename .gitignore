@@ -1,0 +1,16 @@
+# Build outputs
+build/
+*.o
+*.dSYM
+
+# macOS metadata
+.DS_Store
+
+# Temporary unsigned shortcuts
+shortcuts/*.unsigned.*
+
+# Xcode / SwiftPM local files
+.build/
+.swiftpm/
+xcuserdata/
+*.xcodeproj/project.xcworkspace/

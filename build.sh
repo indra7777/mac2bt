@@ -1,0 +1,55 @@
+#!/usr/bin/env zsh
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
+APP_DIR="$ROOT_DIR/build/Mac2BT.app"
+BIN_DIR="$APP_DIR/Contents/MacOS"
+
+rm -rf "$APP_DIR"
+mkdir -p "$BIN_DIR"
+
+echo "[BUILD] Compiling Mac2BT (arm64, Swift + IOBluetooth + CGEventTap)..."
+swiftc \
+  -O \
+  -target arm64-apple-macosx13.0 \
+  -framework Foundation \
+  -framework AppKit \
+  -framework ApplicationServices \
+  -framework CoreGraphics \
+  -framework IOBluetooth \
+  "$ROOT_DIR/Sources/HIDDescriptor.swift" \
+  "$ROOT_DIR/Sources/KeyMap.swift" \
+  "$ROOT_DIR/Sources/BTServer.swift" \
+  "$ROOT_DIR/Sources/InputBridge.swift" \
+  "$ROOT_DIR/Sources/main.swift" \
+  -o "$BIN_DIR/Mac2BT"
+
+cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>Mac2BT</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.local.mac2bt</string>
+    <key>CFBundleName</key>
+    <string>Mac2BT</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.2.0</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Mac2BT uses Bluetooth so your MacBook can act as a keyboard and trackpad for your Samsung phone.</string>
+</dict>
+</plist>
+PLIST
+
+echo "[BUILD] Ad-hoc signing Mac2BT.app..."
+codesign --force --deep --sign - "$APP_DIR"
+
+echo "[OK] Built: $APP_DIR"
+echo "[RUN] Run it with:"
+echo "  $BIN_DIR/Mac2BT"

@@ -1,0 +1,403 @@
+import Foundation
+import CoreGraphics
+import ApplicationServices
+import AppKit
+
+enum EdgeSide: String {
+    case right
+    case left
+    case off
+
+    func next() -> EdgeSide {
+        switch self {
+        case .right: return .left
+        case .left:  return .off
+        case .off:   return .right
+        }
+    }
+}
+
+final class InputBridge {
+    private let server: BTServer
+    private var eventTap: CFMachPort?
+    private var runLoopSource: CFRunLoopSource?
+
+    private(set) var isRunning = false
+    private(set) var isControllingPhone = false
+    private(set) var edgeSide: EdgeSide = .right
+
+    // Hotkey chord detection: press & release Control + Option alone to toggle
+    private var toggleChordArmed = false
+    private var toggleChordInterrupted = false
+
+    // Edge-push tracking
+    private var edgePushStreak = 0
+    private var virtualX: Double = 0
+    private var returnEdgeOvershoot: Double = 0
+    private var frozenMacPoint: CGPoint = .zero
+
+    // Active HID state so we can cleanly release everything on switch/exit
+    private var pressedHIDKeys = Set<UInt8>()
+    private var activeButtons: UInt8 = 0
+
+    // Sensitivity / virtual phone width (dead-reckoning return threshold)
+    private let enterStreakThreshold = 4
+    private let assumedPhoneWidth: Double = 900
+    private let returnOvershootThreshold: Double = 140
+
+    init(server: BTServer) {
+        self.server = server
+    }
+
+    func cycleEdgeSide() {
+        edgeSide = edgeSide.next()
+        print("[INFO] Edge-push side set to: \(edgeSide.rawValue.uppercased())")
+    }
+
+    func start() -> Bool {
+        if isRunning {
+            print("[INFO] Live input bridge is already running.")
+            return true
+        }
+
+        // Prompt macOS Accessibility permission if not granted yet
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        guard AXIsProcessTrustedWithOptions(options) else {
+            print("[WARNING] Accessibility permission required for live keyboard & trackpad capture.")
+            print("[ACTION] Enable Mac2BT in: System Settings -> Privacy & Security -> Accessibility, then run 'l' again.")
+            return false
+        }
+
+        let mask: CGEventMask =
+            (1 << CGEventType.keyDown.rawValue) |
+            (1 << CGEventType.keyUp.rawValue) |
+            (1 << CGEventType.flagsChanged.rawValue) |
+            (1 << CGEventType.mouseMoved.rawValue) |
+            (1 << CGEventType.leftMouseDown.rawValue) |
+            (1 << CGEventType.leftMouseUp.rawValue) |
+            (1 << CGEventType.leftMouseDragged.rawValue) |
+            (1 << CGEventType.rightMouseDown.rawValue) |
+            (1 << CGEventType.rightMouseUp.rawValue) |
+            (1 << CGEventType.rightMouseDragged.rawValue) |
+            (1 << CGEventType.otherMouseDown.rawValue) |
+            (1 << CGEventType.otherMouseUp.rawValue) |
+            (1 << CGEventType.otherMouseDragged.rawValue) |
+            (1 << CGEventType.scrollWheel.rawValue)
+
+        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: mask,
+            callback: { _, type, event, refcon -> Unmanaged<CGEvent>? in
+                guard let refcon = refcon else { return Unmanaged.passUnretained(event) }
+                let bridge = Unmanaged<InputBridge>.fromOpaque(refcon).takeUnretainedValue()
+                return bridge.handleEvent(type: type, event: event)
+            },
+            userInfo: selfPtr
+        ) else {
+            print("[ERROR] Failed to create CGEventTap. Verify Accessibility permission.")
+            return false
+        }
+
+        eventTap = tap
+        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        runLoopSource = source
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        isRunning = true
+
+        print("[OK] Live input bridge ACTIVE.")
+        print("[INFO] Mobile ON : Control + Option + M")
+        print("[INFO] Mobile OFF: Control + Option + Esc")
+        print("[INFO] Toggle    : Tap Control + Option together")
+        print("[INFO] Edge-push : \(edgeSide.rawValue.uppercased()) edge (type 'e' to cycle right/left/off)")
+        return true
+    }
+
+    func stop() {
+        switchToMac(reason: "bridge stopped")
+        if let source = runLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+            runLoopSource = nil
+        }
+        if let tap = eventTap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+            eventTap = nil
+        }
+        isRunning = false
+    }
+
+    // MARK: - Mode Switching
+
+    func switchToPhone(reason: String) {
+        guard !isControllingPhone else { return }
+        guard server.isConnected else {
+            print("[WARNING] S25 FE is not connected on Bluetooth yet.")
+            return
+        }
+
+        frozenMacPoint = NSEvent.mouseLocation
+        if let screen = NSScreen.main {
+            // Convert AppKit bottom-left Y to CoreGraphics top-left Y
+            frozenMacPoint.y = screen.frame.maxY - frozenMacPoint.y
+        }
+
+        isControllingPhone = true
+        edgePushStreak = 0
+        returnEdgeOvershoot = 0
+        virtualX = (edgeSide == .left) ? assumedPhoneWidth : 0
+        CGDisplayHideCursor(CGMainDisplayID())
+        print("[FOCUS] -> S25 FE (\(reason)) | Press Control+Option to return to Mac")
+    }
+
+    func switchToMac(reason: String) {
+        guard isControllingPhone else { return }
+        isControllingPhone = false
+        edgePushStreak = 0
+        returnEdgeOvershoot = 0
+
+        // Always release any held keys & mouse buttons on the phone
+        if !pressedHIDKeys.isEmpty {
+            pressedHIDKeys.removeAll()
+            server.sendKeyboardReport(modifier: 0, keys: [])
+        }
+        if activeButtons != 0 {
+            activeButtons = 0
+            server.sendMouseReport(buttons: 0, dx: 0, dy: 0, wheel: 0)
+        }
+
+        CGWarpMouseCursorPosition(frozenMacPoint)
+        CGDisplayShowCursor(CGMainDisplayID())
+        print("[FOCUS] <- MacBook (\(reason))")
+    }
+
+    // MARK: - Event Tap Handler
+
+    private func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if isControllingPhone {
+                switchToMac(reason: "event tap reset")
+            }
+            if let tap = eventTap {
+                CGEvent.tapEnable(tap: tap, enable: true)
+            }
+            return Unmanaged.passUnretained(event)
+        }
+
+        // Auto-release if phone disconnects while we are focused on it
+        if isControllingPhone && !server.isConnected {
+            switchToMac(reason: "Bluetooth disconnected")
+            return Unmanaged.passUnretained(event)
+        }
+
+        // 1. Hotkey check: tap Control + Option alone to toggle focus
+        if type == .flagsChanged {
+            let flags = event.flags
+            let bothDown = flags.contains(.maskControl) && flags.contains(.maskAlternate)
+            let otherMods = flags.contains(.maskShift) || flags.contains(.maskCommand)
+
+            if bothDown && !otherMods {
+                toggleChordArmed = true
+                toggleChordInterrupted = false
+            } else if toggleChordArmed && (!flags.contains(.maskControl) && !flags.contains(.maskAlternate)) {
+                let shouldToggle = !toggleChordInterrupted
+                toggleChordArmed = false
+                toggleChordInterrupted = false
+                if shouldToggle {
+                    if isControllingPhone {
+                        switchToMac(reason: "hotkey")
+                    } else {
+                        switchToPhone(reason: "hotkey")
+                    }
+                    return nil
+                }
+            }
+        } else if toggleChordArmed {
+            // Another key/mouse event occurred while Ctrl+Option held — don't treat as toggle
+            toggleChordInterrupted = true
+        }
+
+        // 1b. Dedicated ON / OFF shortcuts (work globally from either MacBook or S25 FE):
+        //     Control + Option + M   -> Turn Mobile Keyboard/Control ON
+        //     Control + Option + Esc -> Turn Mobile Keyboard/Control OFF (return to Mac)
+        if type == .keyDown || type == .keyUp {
+            let flags = event.flags
+            let hasCtrlOpt = flags.contains(.maskControl) && flags.contains(.maskAlternate)
+            let noCmdShift = !flags.contains(.maskCommand) && !flags.contains(.maskShift)
+            if hasCtrlOpt && noCmdShift {
+                let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+                if keyCode == 0x2E { // M = Mobile ON
+                    if type == .keyDown {
+                        if !isControllingPhone {
+                            switchToPhone(reason: "shortcut Ctrl+Opt+M")
+                        } else {
+                            print("[INFO] Mobile control is already ON.")
+                        }
+                    }
+                    return nil
+                } else if keyCode == 0x35 { // Esc = Mobile OFF
+                    if type == .keyDown {
+                        if isControllingPhone {
+                            switchToMac(reason: "shortcut Ctrl+Opt+Esc")
+                        } else {
+                            print("[INFO] Mobile control is already OFF.")
+                        }
+                    }
+                    return nil
+                }
+            }
+        }
+
+        // 2. If currently on Mac, check for screen-edge push into S25 FE
+        if !isControllingPhone {
+            if edgeSide != .off && server.isConnected &&
+                (type == .mouseMoved || type == .leftMouseDragged) {
+                if shouldEnterPhoneFromEdge(event: event) {
+                    switchToPhone(reason: "\(edgeSide.rawValue) edge-push")
+                    return nil
+                }
+            }
+            return Unmanaged.passUnretained(event)
+        }
+
+        // 3. Currently controlling S25 FE: forward keyboard / trackpad over Bluetooth HID
+        switch type {
+        case .keyDown:
+            handleKey(event: event, isDown: true)
+        case .keyUp:
+            handleKey(event: event, isDown: false)
+        case .flagsChanged:
+            let mod = KeyMap.hidModifiers(from: event.flags, activeHIDKeys: pressedHIDKeys)
+            server.sendKeyboardReport(modifier: mod, keys: Array(pressedHIDKeys))
+        case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+            handleMouseMove(event: event)
+        case .leftMouseDown:
+            activeButtons |= 0x01
+            server.sendMouseReport(buttons: activeButtons)
+        case .leftMouseUp:
+            activeButtons &= ~0x01
+            server.sendMouseReport(buttons: activeButtons)
+        case .rightMouseDown:
+            activeButtons |= 0x02
+            server.sendMouseReport(buttons: activeButtons)
+        case .rightMouseUp:
+            activeButtons &= ~0x02
+            server.sendMouseReport(buttons: activeButtons)
+        case .otherMouseDown:
+            activeButtons |= 0x04
+            server.sendMouseReport(buttons: activeButtons)
+        case .otherMouseUp:
+            activeButtons &= ~0x04
+            server.sendMouseReport(buttons: activeButtons)
+        case .scrollWheel:
+            let dy = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
+            let clamped = clampInt8(dy)
+            if clamped != 0 {
+                server.sendMouseReport(buttons: activeButtons, dx: 0, dy: 0, wheel: clamped)
+            }
+        default:
+            break
+        }
+
+        // Swallow event so macOS doesn't react while typing/clicking on S25 FE
+        return nil
+    }
+
+    private func shouldEnterPhoneFromEdge(event: CGEvent) -> Bool {
+        guard let screen = NSScreen.main else { return false }
+        let dx = event.getDoubleValueField(.mouseEventDeltaX)
+        let loc = event.location
+        let maxX = screen.frame.width
+
+        switch edgeSide {
+        case .right:
+            if loc.x >= maxX - 2 && dx > 0 {
+                edgePushStreak += 1
+            } else {
+                edgePushStreak = 0
+            }
+        case .left:
+            if loc.x <= 1 && dx < 0 {
+                edgePushStreak += 1
+            } else {
+                edgePushStreak = 0
+            }
+        case .off:
+            edgePushStreak = 0
+        }
+
+        return edgePushStreak >= enterStreakThreshold
+    }
+
+    private func handleKey(event: CGEvent, isDown: Bool) {
+        let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+        guard let hidCode = KeyMap.macToHID[keyCode] else { return }
+
+        if isDown {
+            pressedHIDKeys.insert(hidCode)
+        } else {
+            pressedHIDKeys.remove(hidCode)
+        }
+
+        let mod = KeyMap.hidModifiers(from: event.flags, activeHIDKeys: pressedHIDKeys)
+        server.sendKeyboardReport(modifier: mod, keys: Array(pressedHIDKeys))
+    }
+
+    private func handleMouseMove(event: CGEvent) {
+        let rawDX = event.getDoubleValueField(.mouseEventDeltaX)
+        let rawDY = event.getDoubleValueField(.mouseEventDeltaY)
+        let dx = Int(rawDX.rounded())
+        let dy = Int(rawDY.rounded())
+        if dx == 0 && dy == 0 { return }
+
+        // Edge-push return detection (dead-reckoning back toward Mac edge)
+        if edgeSide != .off {
+            virtualX += rawDX
+            if edgeSide == .right {
+                if virtualX > assumedPhoneWidth { virtualX = assumedPhoneWidth }
+                if virtualX < 0 {
+                    returnEdgeOvershoot += abs(virtualX)
+                    virtualX = 0
+                    if returnEdgeOvershoot >= returnOvershootThreshold {
+                        switchToMac(reason: "left edge-push")
+                        return
+                    }
+                } else {
+                    returnEdgeOvershoot = 0
+                }
+            } else if edgeSide == .left {
+                if virtualX < 0 { virtualX = 0 }
+                if virtualX > assumedPhoneWidth {
+                    returnEdgeOvershoot += (virtualX - assumedPhoneWidth)
+                    virtualX = assumedPhoneWidth
+                    if returnEdgeOvershoot >= returnOvershootThreshold {
+                        switchToMac(reason: "right edge-push")
+                        return
+                    }
+                } else {
+                    returnEdgeOvershoot = 0
+                }
+            }
+        }
+
+        // Send relative motion in Int8 chunks (-127...127)
+        var remX = dx
+        var remY = dy
+        while remX != 0 || remY != 0 {
+            let stepX = clampInt8(remX)
+            let stepY = clampInt8(remY)
+            server.sendMouseReport(buttons: activeButtons, dx: stepX, dy: stepY, wheel: 0)
+            remX -= Int(stepX)
+            remY -= Int(stepY)
+        }
+    }
+
+    private func clampInt8<T: BinaryInteger>(_ value: T) -> Int8 {
+        if value > 127 { return 127 }
+        if value < -127 { return -127 }
+        return Int8(value)
+    }
+}
