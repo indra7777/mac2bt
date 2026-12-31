@@ -21,6 +21,7 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
     private var pendingControlChannel: IOBluetoothL2CAPChannel?
     private var pendingInterruptChannel: IOBluetoothL2CAPChannel?
     private var classRefreshTimer: Timer?
+    private var autoReconnectTimer: Timer?
 
     var isConnected: Bool {
         interruptChannel != nil
@@ -162,12 +163,25 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
                 self.connectToPairedPhone()
             }
         }
+
+        // 6. Gentle background auto-connect every 12s while disconnected & Mac Bluetooth is ON
+        autoReconnectTimer = Timer.scheduledTimer(withTimeInterval: 12.0, repeats: true) { [weak self] _ in
+            guard let self = self,
+                  !self.isConnected,
+                  !self.isConnectingOutgoing,
+                  self.hostController?.powerState == kBluetoothHCIPowerStateON else { return }
+            DispatchQueue.global(qos: .utility).async {
+                self.connectToPairedPhone()
+            }
+        }
         return true
     }
 
     func stop() {
         classRefreshTimer?.invalidate()
         classRefreshTimer = nil
+        autoReconnectTimer?.invalidate()
+        autoReconnectTimer = nil
 
         controlChannel?.close()
         interruptChannel?.close()
