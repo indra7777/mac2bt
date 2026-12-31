@@ -11,7 +11,8 @@ private let logFilePath      = NSHomeDirectory() + "/Library/Logs/mac2bt.log"
 private let notifyOnName     = Notification.Name("com.local.mac2bt.on")
 private let notifyOffName    = Notification.Name("com.local.mac2bt.off")
 private let notifyToggleName = Notification.Name("com.local.mac2bt.toggle")
-private let notifyStopName   = Notification.Name("com.local.mac2bt.stop")
+private let notifyStopName    = Notification.Name("com.local.mac2bt.stop")
+private let notifyConnectName = Notification.Name("com.local.mac2bt.connect")
 
 func isDaemonRunning() -> Bool {
     guard let raw = try? String(contentsOfFile: pidFilePath, encoding: .utf8),
@@ -92,6 +93,14 @@ if CommandLine.arguments.count > 1 {
         center.postNotificationName(notifyToggleName, object: nil, userInfo: nil, deliverImmediately: true)
         print("[OK] Sent: Mobile Keyboard TOGGLE")
         exit(0)
+    case "--connect", "connect":
+        if isDaemonRunning() {
+            center.postNotificationName(notifyConnectName, object: nil, userInfo: nil, deliverImmediately: true)
+            print("[OK] Sent: Connect to paired S25 FE")
+        } else {
+            print("[INFO] Mac2BT is not running. Use '--on' first.")
+        }
+        exit(0)
     case "--status", "status":
         print(isDaemonRunning() ? "[OK] Mac2BT is running in background (log: \(logFilePath))" : "[INFO] Mac2BT is stopped")
         exit(0)
@@ -165,6 +174,9 @@ dnc.addObserver(forName: notifyOnName, object: nil, queue: .main) { _ in
 dnc.addObserver(forName: notifyOffName, object: nil, queue: .main) { _ in
     inputBridge.switchToMac(reason: "Apple Shortcut: OFF")
 }
+dnc.addObserver(forName: notifyConnectName, object: nil, queue: .main) { _ in
+    server.connectToPairedPhone()
+}
 dnc.addObserver(forName: notifyStopName, object: nil, queue: .main) { _ in
     shutdown()
 }
@@ -203,6 +215,8 @@ if !isBackground {
                     _ = inputBridge.start()
                 case "e", "edge":
                     inputBridge.cycleEdgeSide()
+                case "c", "connect":
+                    server.connectToPairedPhone()
                 case "s":
                     server.printStatus()
                     print("[STATUS] Live Bridge      : \(inputBridge.isRunning ? "ON (\(inputBridge.isControllingPhone ? "S25 FE" : "MacBook"))" : "OFF")")

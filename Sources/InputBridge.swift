@@ -63,8 +63,8 @@ final class InputBridge {
         // Prompt macOS Accessibility permission if not granted yet
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         guard AXIsProcessTrustedWithOptions(options) else {
-            print("[WARNING] Accessibility permission required for live keyboard & trackpad capture.")
-            print("[ACTION] Enable Mac2BT in: System Settings -> Privacy & Security -> Accessibility, then run 'l' again.")
+            print("[WARNING] Input permission required for live keyboard & trackpad capture.")
+            print("[ACTION] On macOS 27.3+: System Settings -> Privacy & Security -> System & App Protection Override -> enable Mac2BT.")
             return false
         }
 
