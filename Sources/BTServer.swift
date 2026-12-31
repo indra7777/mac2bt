@@ -177,30 +177,46 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
             return
         }
         let candidates = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice]) ?? retainedDevices
-        guard let target = candidates.first(where: { ($0.name ?? "").localizedCaseInsensitiveContains(hint) }) else {
+        let targets = candidates.filter { ($0.name ?? "").localizedCaseInsensitiveContains(hint) }
+        guard !targets.isEmpty else {
             print("[WARNING] No paired device matching '\(hint)' found.")
             return
         }
-        activeDevice = target
-        if let addr = target.addressString, !retainedDevices.contains(where: { $0.addressString == addr }) {
-            retainedDevices.append(target)
-        }
         isConnectingOutgoing = true
         defer { isConnectingOutgoing = false }
-        print("[INFO] Opening HID channels to \(target.nameOrAddress ?? "device")...")
 
-        var ctrl: IOBluetoothL2CAPChannel?
-        let r1 = target.openL2CAPChannelSync(&ctrl, withPSM: BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDControl), delegate: self)
-        print(String(format: "[INFO] Outgoing Control (0x11)   result: 0x%08X", r1))
-        if r1 == kIOReturnSuccess, let ctrl = ctrl {
-            handleOpenedHIDChannel(ctrl)
-        }
+        // Force fresh ACL peer initialization so macOS 27 binds connectL2CAPCallback
+        // on the real CBClassicPeer before incoming/outgoing HID channels open.
+        for (idx, target) in targets.enumerated() {
+            activeDevice = target
+            if let addr = target.addressString, !retainedDevices.contains(where: { $0.addressString == addr }) {
+                retainedDevices.append(target)
+            }
+            if target.isConnected() && controlChannel == nil && interruptChannel == nil {
+                print("[INFO] Resetting stale ACL link on \(target.nameOrAddress ?? "device") [#\(idx + 1)]...")
+                _ = target.closeConnection()
+                Thread.sleep(forTimeInterval: 0.4)
+            }
+            print("[INFO] Priming HID callbacks on \(target.nameOrAddress ?? "device") [#\(idx + 1)]...")
+            _ = target.openConnection(nil, withPageTimeout: 4000, authenticationRequired: false)
 
-        var intr: IOBluetoothL2CAPChannel?
-        let r2 = target.openL2CAPChannelSync(&intr, withPSM: BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDInterrupt), delegate: self)
-        print(String(format: "[INFO] Outgoing Interrupt (0x13) result: 0x%08X", r2))
-        if r2 == kIOReturnSuccess, let intr = intr {
-            handleOpenedHIDChannel(intr)
+            var ctrl: IOBluetoothL2CAPChannel?
+            let r1 = target.openL2CAPChannelSync(&ctrl, withPSM: BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDControl), delegate: self)
+            print(String(format: "[INFO] Outgoing Control (0x11)   [#%d] result: 0x%08X", idx + 1, r1))
+            if r1 == kIOReturnSuccess, let ctrl = ctrl {
+                handleOpenedHIDChannel(ctrl)
+            }
+
+            var intr: IOBluetoothL2CAPChannel?
+            let r2 = target.openL2CAPChannelSync(&intr, withPSM: BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDInterrupt), delegate: self)
+            print(String(format: "[INFO] Outgoing Interrupt (0x13) [#%d] result: 0x%08X", idx + 1, r2))
+            if r2 == kIOReturnSuccess, let intr = intr {
+                handleOpenedHIDChannel(intr)
+            }
+
+            if controlChannel != nil && interruptChannel != nil {
+                break
+            }
         }
     }
 
