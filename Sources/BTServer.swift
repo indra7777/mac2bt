@@ -11,7 +11,6 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
     private var disconnectNotifications: [IOBluetoothUserNotification] = []
     private var controlNotification: IOBluetoothUserNotification?
     private var interruptNotification: IOBluetoothUserNotification?
-    private var anyChannelNotification: IOBluetoothUserNotification?
 
     // Strongly retain peer devices so IOBluetooth's CBClassicPeer doesn't dealloc mid-handshake
     private var retainedDevices: [IOBluetoothDevice] = []
@@ -75,7 +74,6 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
         }
 
         // 2. Listen for incoming L2CAP Control (0x11) and Interrupt (0x13) channels
-        //    Register both PSM-specific and general listeners for full macOS 27 compatibility.
         controlNotification = IOBluetoothL2CAPChannel.register(
             forChannelOpenNotifications: self,
             selector: #selector(channelOpened(_:channel:)),
@@ -88,11 +86,6 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
             selector: #selector(channelOpened(_:channel:)),
             withPSM: BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDInterrupt),
             direction: kIOBluetoothUserNotificationChannelDirectionIncoming
-        )
-
-        anyChannelNotification = IOBluetoothL2CAPChannel.register(
-            forChannelOpenNotifications: self,
-            selector: #selector(anyChannelOpened(_:channel:))
         )
 
         if controlNotification == nil || interruptNotification == nil {
@@ -130,7 +123,6 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
 
         controlNotification?.unregister()
         interruptNotification?.unregister()
-        anyChannelNotification?.unregister()
         connectNotification?.unregister()
         for note in disconnectNotifications {
             note.unregister()
@@ -139,7 +131,6 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
         retainedDevices.removeAll()
         controlNotification = nil
         interruptNotification = nil
-        anyChannelNotification = nil
         connectNotification = nil
 
         if let record = sdpRecord {
@@ -202,7 +193,9 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
         if let note = device.register(forDisconnectNotification: self, selector: #selector(deviceDisconnected(_:device:))) {
             disconnectNotifications.append(note)
         }
-        print("[ACL CONNECT] Peer connected: \(device.nameOrAddress ?? "unknown") (\(device.addressString ?? "?"))")
+        let msg = "[ACL CONNECT] Peer connected: \(device.nameOrAddress ?? "unknown") (\(device.addressString ?? "?"))"
+        print(msg)
+        NSLog("%@", msg)
     }
 
     @objc private func deviceDisconnected(_ notification: IOBluetoothUserNotification, device: IOBluetoothDevice) {
@@ -214,16 +207,8 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
 
     // MARK: - L2CAP Incoming Connection
 
-    @objc private func anyChannelOpened(_ notification: IOBluetoothUserNotification, channel: IOBluetoothL2CAPChannel) {
-        let psm = channel.psm
-        let name = channel.device?.nameOrAddress ?? "unknown"
-        print(String(format: "[L2CAP ANY] PSM 0x%04X opened by %@", psm, name))
-        if psm == BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDControl) || psm == BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDInterrupt) {
-            handleOpenedHIDChannel(channel)
-        }
-    }
-
     @objc private func channelOpened(_ notification: IOBluetoothUserNotification, channel: IOBluetoothL2CAPChannel) {
+        NSLog("[Mac2BT] channelOpened callback PSM 0x%04X", channel.psm)
         handleOpenedHIDChannel(channel)
     }
 
@@ -237,17 +222,20 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
         }
         let deviceName = channel.device?.nameOrAddress ?? "unknown"
 
-        // Avoid overwriting with the exact same channel if both wildcard & PSM callbacks fire
         if psm == BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDControl) {
             if controlChannel?.objectID == channel.objectID { return }
             controlChannel = channel
             let r = channel.setDelegate(self)
-            print(String(format: "[CONNECT] Control channel (0x0011) opened by: %@ (delegate: 0x%08X)", deviceName, r))
+            let msg = String(format: "[CONNECT] Control channel (0x0011) opened by: %@ (delegate: 0x%08X)", deviceName, r)
+            print(msg)
+            NSLog("%@", msg)
         } else if psm == BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDInterrupt) {
             if interruptChannel?.objectID == channel.objectID { return }
             interruptChannel = channel
             let r = channel.setDelegate(self)
-            print(String(format: "[CONNECT] Interrupt channel (0x0013) opened by: %@ (delegate: 0x%08X)", deviceName, r))
+            let msg = String(format: "[CONNECT] Interrupt channel (0x0013) opened by: %@ (delegate: 0x%08X)", deviceName, r)
+            print(msg)
+            NSLog("%@", msg)
             print("[OK] Ready! Try Ctrl+Opt+M, right edge-push, 'm' (wiggle), or 't' (type 'hi').")
         }
     }

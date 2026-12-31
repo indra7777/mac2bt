@@ -21,6 +21,7 @@ swiftc \
   "$ROOT_DIR/Sources/KeyMap.swift" \
   "$ROOT_DIR/Sources/BTServer.swift" \
   "$ROOT_DIR/Sources/InputBridge.swift" \
+  "$ROOT_DIR/Sources/MenuBarApp.swift" \
   "$ROOT_DIR/Sources/main.swift" \
   -o "$BIN_DIR/Mac2BT"
 
@@ -38,9 +39,13 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.2.0</string>
+    <string>0.3.0</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>Mac2BT uses Bluetooth so your MacBook can act as a keyboard and trackpad for your Samsung phone.</string>
 </dict>

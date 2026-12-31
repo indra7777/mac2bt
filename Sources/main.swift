@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 
 // Flush stdout immediately so logs appear live in Terminal or ~/Library/Logs/mac2bt.log
 setbuf(stdout, nil)
@@ -163,6 +164,14 @@ if !server.start() {
 // Auto-start live hotkey & edge-push bridge so Ctrl+Opt+M / Esc work immediately
 _ = inputBridge.start()
 
+// Initialize silent Menu Bar UI (no bouncing Dock icon when LSUIElement = true)
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let menuBar = MenuBarController(server: server, inputBridge: inputBridge, onQuit: {
+    shutdown()
+})
+_ = menuBar
+
 // Listen for Apple Shortcuts / CLI control notifications
 let dnc = DistributedNotificationCenter.default()
 dnc.addObserver(forName: notifyOnName, object: nil, queue: .main) { _ in
@@ -237,4 +246,4 @@ if !isBackground {
     }
 }
 
-RunLoop.main.run()
+app.run()
