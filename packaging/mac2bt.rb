@@ -1,6 +1,6 @@
 cask "mac2bt" do
-  version "0.6.0"
-  sha256 "4c86c9990b8a6cc699e5212c4d95b41f27fabfefd96370c63f3b7d0c08374f16"
+  version "0.6.7"
+  sha256 "74ee6419d95c4c57e54b999c0ff811621acdfc411e79f1c6f9ebbcd9919a0906"
 
   url "https://github.com/indra7777/mac2bt/releases/download/v#{version}/Mac2BT-v#{version}.zip"
   name "Mac2BT"

@@ -7,6 +7,7 @@ final class FocusHUD {
 
     private var window: NSWindow?
     private var hideWorkItem: DispatchWorkItem?
+    private var presentationID: UInt64 = 0
 
     func show(toPhone: Bool, deviceName: String = "S25 FE") {
         let title = toPhone ? "→ \(deviceName)" : "← MacBook"
@@ -33,6 +34,8 @@ final class FocusHUD {
 
     private func present(title: String, subtitle: String?, icon: String, tint: Color) {
         hideWorkItem?.cancel()
+        presentationID &+= 1
+        let currentID = presentationID
 
         let view = HStack(spacing: 10) {
             Image(systemName: icon)
@@ -88,18 +91,22 @@ final class FocusHUD {
             win.setFrameOrigin(NSPoint(x: x, y: y))
         }
 
+        win.animator().alphaValue = 1.0
         win.alphaValue = 1.0
         win.orderFrontRegardless()
 
         let work = DispatchWorkItem { [weak self] in
+            guard let self = self, self.presentationID == currentID else { return }
             NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 0.25
-                self?.window?.animator().alphaValue = 0.0
+                self.window?.animator().alphaValue = 0.0
             }, completionHandler: {
-                self?.window?.orderOut(nil)
+                if self.presentationID == currentID {
+                    self.window?.orderOut(nil)
+                }
             })
         }
         hideWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.3, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.35, execute: work)
     }
 }

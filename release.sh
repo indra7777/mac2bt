@@ -2,11 +2,11 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
+zsh "$ROOT_DIR/build.sh"
+
 VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$ROOT_DIR/build/Mac2BT.app/Contents/Info.plist")
 DIST_DIR="$ROOT_DIR/dist"
 ZIP_PATH="$DIST_DIR/Mac2BT-v${VERSION}.zip"
-
-zsh "$ROOT_DIR/build.sh"
 
 mkdir -p "$DIST_DIR"
 rm -f "$ZIP_PATH"

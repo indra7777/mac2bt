@@ -22,6 +22,7 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
     private var pendingInterruptChannel: IOBluetoothL2CAPChannel?
     private var classRefreshTimer: Timer?
     private var autoReconnectTimer: Timer?
+    private var lastPowerState: BluetoothHCIPowerState = kBluetoothHCIPowerStateOFF
 
     var isConnected: Bool {
         interruptChannel != nil
@@ -68,6 +69,7 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
 
         let address = controller.addressAsString() ?? "unknown"
         let powerState = controller.powerState
+        lastPowerState = powerState
         originalClassOfDevice = controller.classOfDevice()
 
         print("[INFO] Bluetooth Adapter : \(address)")
@@ -164,14 +166,41 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
             }
         }
 
-        // 6. Gentle background auto-connect every 12s while disconnected & Mac Bluetooth is ON
-        autoReconnectTimer = Timer.scheduledTimer(withTimeInterval: 12.0, repeats: true) { [weak self] _ in
-            guard let self = self,
-                  !self.isConnected,
-                  !self.isConnectingOutgoing,
-                  self.hostController?.powerState == kBluetoothHCIPowerStateON else { return }
-            DispatchQueue.global(qos: .utility).async {
-                self.connectToPairedPhone()
+        // 6. Monitor MacBook Bluetooth power transitions & gently auto-connect every 12s while disconnected
+        autoReconnectTimer = Timer.scheduledTimer(withTimeInterval: 4.0, repeats: true) { [weak self] _ in
+            guard let self = self, let ctrl = self.hostController else { return }
+            let state = ctrl.powerState
+            if self.lastPowerState != kBluetoothHCIPowerStateON && state == kBluetoothHCIPowerStateON {
+                print("[INFO] MacBook Bluetooth turned ON — re-publishing HID SDP & Class...")
+                _ = ctrl.setClassOfDevice(HIDDescriptor.classOfDevice, forTimeInterval: 600)
+                if self.sdpRecord == nil,
+                   let dict = HIDDescriptor.sdpServiceDictionary() as? [AnyHashable: Any],
+                   let rec = IOBluetoothSDPServiceRecord.publishedServiceRecord(with: dict) {
+                    self.sdpRecord = rec
+                }
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.8) {
+                    self.connectToPairedPhone(quiet: true)
+                }
+            } else if self.lastPowerState == kBluetoothHCIPowerStateON && state != kBluetoothHCIPowerStateON {
+                print("[INFO] MacBook Bluetooth turned OFF")
+                self.sdpRecord = nil
+                self.controlChannel = nil
+                self.interruptChannel = nil
+                DispatchQueue.main.async {
+                    self.onHIDDisconnected?()
+                }
+            }
+            self.lastPowerState = state
+
+            // Every 12s (every 3rd tick) quietly try auto-connecting if disconnected & Bluetooth ON
+            self.reconnectTickCount &+= 1
+            if self.reconnectTickCount % 3 == 0,
+               state == kBluetoothHCIPowerStateON,
+               !self.isConnected,
+               !self.isConnectingOutgoing {
+                DispatchQueue.global(qos: .utility).async {
+                    self.connectToPairedPhone(quiet: true)
+                }
             }
         }
         return true
@@ -224,15 +253,16 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
     }
 
     private var isConnectingOutgoing = false
+    private var reconnectTickCount: UInt64 = 0
 
     /// Open HID channels using the proven v0.4.0 openL2CAPChannelSync path (never overwrites live channels).
-    func connectToPairedPhone(nameContains hint: String = "S25") {
+    func connectToPairedPhone(nameContains hint: String = "S25", quiet: Bool = false) {
         if controlChannel != nil && interruptChannel != nil {
-            print("[INFO] Already connected on both HID channels (0x11 & 0x13).")
+            if !quiet { print("[INFO] Already connected on both HID channels (0x11 & 0x13).") }
             return
         }
         guard !isConnectingOutgoing else {
-            print("[INFO] Connection attempt already in progress...")
+            if !quiet { print("[INFO] Connection attempt already in progress...") }
             return
         }
         let candidates = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice]) ?? retainedDevices
@@ -244,7 +274,7 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
             targets = candidates.filter { ($0.name ?? "").localizedCaseInsensitiveContains(hint) }
         }
         guard !targets.isEmpty else {
-            print("[WARNING] No paired device matching '\(hint)' found.")
+            if !quiet { print("[WARNING] No paired device matching '\(hint)' found.") }
             return
         }
         isConnectingOutgoing = true
@@ -257,23 +287,27 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
                 retainedDevices.append(target)
             }
             if target.isConnected() && controlChannel == nil && interruptChannel == nil {
-                print("[INFO] Resetting stale ACL link on \(target.nameOrAddress ?? "device")...")
+                if !quiet { print("[INFO] Resetting stale ACL link on \(target.nameOrAddress ?? "device")...") }
                 _ = target.closeConnection()
                 Thread.sleep(forTimeInterval: 0.4)
             }
-            print("[INFO] Priming HID callbacks on \(target.nameOrAddress ?? "device")...")
+            if !quiet { print("[INFO] Priming HID callbacks on \(target.nameOrAddress ?? "device")...") }
             _ = target.openConnection(nil, withPageTimeout: 4000, authenticationRequired: false)
 
             var ctrl: IOBluetoothL2CAPChannel?
             let r1 = target.openL2CAPChannelSync(&ctrl, withPSM: BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDControl), delegate: self)
-            print(String(format: "[INFO] Outgoing Control (0x11)   result: 0x%08X", r1))
+            if !quiet || r1 == kIOReturnSuccess {
+                print(String(format: "[INFO] Outgoing Control (0x11)   result: 0x%08X", r1))
+            }
             if r1 == kIOReturnSuccess, let ctrl = ctrl {
                 handleOpenedHIDChannel(ctrl)
             }
 
             var intr: IOBluetoothL2CAPChannel?
             let r2 = target.openL2CAPChannelSync(&intr, withPSM: BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDInterrupt), delegate: self)
-            print(String(format: "[INFO] Outgoing Interrupt (0x13) result: 0x%08X", r2))
+            if !quiet || r2 == kIOReturnSuccess {
+                print(String(format: "[INFO] Outgoing Interrupt (0x13) result: 0x%08X", r2))
+            }
             if r2 == kIOReturnSuccess, let intr = intr {
                 handleOpenedHIDChannel(intr)
             }
