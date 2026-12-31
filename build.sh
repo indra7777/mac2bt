@@ -22,6 +22,7 @@ swiftc \
   -target arm64-apple-macosx13.0 \
   -framework Foundation \
   -framework AppKit \
+  -framework SwiftUI \
   -framework ApplicationServices \
   -framework CoreGraphics \
   -framework IOBluetooth \
@@ -49,11 +50,9 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.3.1</string>
+    <string>0.4.0</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
-    <key>LSUIElement</key>
-    <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSBluetoothAlwaysUsageDescription</key>
@@ -65,6 +64,14 @@ PLIST
 echo "[BUILD] Ad-hoc signing Mac2BT.app..."
 codesign --force --deep --sign - "$APP_DIR"
 
+INSTALL_DIR="/Applications/Mac2BT.app"
+if [[ -w "/Applications" ]]; then
+  rm -rf "$INSTALL_DIR"
+  cp -R "$APP_DIR" "$INSTALL_DIR"
+  touch "$INSTALL_DIR"
+  echo "[OK] Installed to: $INSTALL_DIR"
+fi
+
 echo "[OK] Built: $APP_DIR"
-echo "[RUN] Run it with:"
-echo "  $BIN_DIR/Mac2BT"
+echo "[RUN] Launch from Applications, Dock, or:"
+echo "  open -a Mac2BT"

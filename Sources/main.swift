@@ -4,7 +4,9 @@ import AppKit
 // Flush stdout immediately so logs appear live in Terminal or ~/Library/Logs/mac2bt.log
 setbuf(stdout, nil)
 
-private let appBundlePath    = "/Users/jamamacbook/Projects/mac2bt/build/Mac2BT.app"
+private let installedAppPath = "/Applications/Mac2BT.app"
+private let fallbackAppPath  = "/Users/jamamacbook/Projects/mac2bt/build/Mac2BT.app"
+private let appBundlePath    = FileManager.default.fileExists(atPath: installedAppPath) ? installedAppPath : fallbackAppPath
 private let pidFilePath      = "/tmp/mac2bt.pid"
 private let logFilePath      = NSHomeDirectory() + "/Library/Logs/mac2bt.log"
 
@@ -164,12 +166,19 @@ if !server.start() {
 // Auto-start live hotkey & edge-push bridge so Ctrl+Opt+M / Esc work immediately
 _ = inputBridge.start()
 
-// Initialize silent Menu Bar UI (no bouncing Dock icon when LSUIElement = true)
+// Initialize Dock + Menu Bar + Control Window UI
 let app = NSApplication.shared
-app.setActivationPolicy(.accessory)
+app.setActivationPolicy(.regular)
 let menuBar = MenuBarController(server: server, inputBridge: inputBridge, onQuit: {
     shutdown()
 })
+app.delegate = menuBar
+// Show window when opened normally from Dock/Finder/Applications; stay silent on `--on` background launch
+if CommandLine.arguments.count == 1 && !isBackground {
+    menuBar.showWindow()
+} else if isBackground && ProcessInfo.processInfo.environment["MAC2BT_SILENT"] != "1" {
+    menuBar.showWindow()
+}
 _ = menuBar
 
 // Listen for Apple Shortcuts / CLI control notifications
