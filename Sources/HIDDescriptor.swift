@@ -71,18 +71,30 @@ enum HIDDescriptor {
         0xC0,             //   End Collection (Physical)
         0xC0,             // End Collection (Application)
 
-        // --- Consumer Control / Media & Android Navigation (Report ID 3) ---
+        // --- Consumer Control / Media & Android Navigation (Report ID 3: 16-bit bitmap) ---
         0x05, 0x0C,       // Usage Page (Consumer)
         0x09, 0x01,       // Usage (Consumer Control)
         0xA1, 0x01,       // Collection (Application)
         0x85, 0x03,       //   Report ID (3)
-        0x19, 0x00,       //   Usage Minimum (0x0000)
-        0x2A, 0xFF, 0x03, //   Usage Maximum (0x03FF)
         0x15, 0x00,       //   Logical Minimum (0)
-        0x26, 0xFF, 0x03, //   Logical Maximum (0x03FF)
-        0x75, 0x10,       //   Report Size (16)
+        0x25, 0x01,       //   Logical Maximum (1)
+        0x75, 0x01,       //   Report Size (1)
+        0x95, 0x0B,       //   Report Count (11)
+        0x09, 0xE9,       //   Bit 0: Volume Up
+        0x09, 0xEA,       //   Bit 1: Volume Down
+        0x09, 0xE2,       //   Bit 2: Mute
+        0x09, 0xCD,       //   Bit 3: Play / Pause
+        0x09, 0xB5,       //   Bit 4: Scan Next Track
+        0x09, 0xB6,       //   Bit 5: Scan Previous Track
+        0x0A, 0x23, 0x02, //   Bit 6: AC Home
+        0x0A, 0x24, 0x02, //   Bit 7: AC Back
+        0x09, 0x6F,       //   Bit 8: Brightness Up
+        0x09, 0x70,       //   Bit 9: Brightness Down
+        0x0A, 0x21, 0x02, //   Bit 10: AC Search
+        0x81, 0x02,       //   Input (Data, Variable, Absolute)
+        0x75, 0x05,       //   Report Size (5)
         0x95, 0x01,       //   Report Count (1)
-        0x81, 0x00,       //   Input (Data, Array, Absolute)
+        0x81, 0x01,       //   Input (Constant) - 5-bit padding -> 2 bytes total
         0xC0              // End Collection
     ]
 

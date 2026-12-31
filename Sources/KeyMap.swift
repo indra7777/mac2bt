@@ -23,19 +23,19 @@ enum KeyMap {
         0x1D  // Z (Undo)
     ]
 
-    /// USB HID Consumer Control usages (Report ID 3, Usage Page 0x0C)
+    /// USB HID Consumer Control bitmasks (Report ID 3 — 16-bit bitmap matching HIDDescriptor)
     enum Consumer {
-        static let home: UInt16           = 0x0223 // AC Home
-        static let back: UInt16           = 0x0224 // AC Back
-        static let search: UInt16         = 0x0221 // AC Search
-        static let playPause: UInt16      = 0x00CD // Play / Pause
-        static let nextTrack: UInt16      = 0x00B5 // Scan Next Track
-        static let prevTrack: UInt16      = 0x00B6 // Scan Previous Track
-        static let mute: UInt16           = 0x00E2 // Mute
-        static let volumeUp: UInt16       = 0x00E9 // Volume Increment
-        static let volumeDown: UInt16     = 0x00EA // Volume Decrement
-        static let brightnessUp: UInt16   = 0x006F // Brightness Increment
-        static let brightnessDown: UInt16 = 0x0070 // Brightness Decrement
+        static let volumeUp: UInt16       = 1 << 0
+        static let volumeDown: UInt16     = 1 << 1
+        static let mute: UInt16           = 1 << 2
+        static let playPause: UInt16      = 1 << 3
+        static let nextTrack: UInt16      = 1 << 4
+        static let prevTrack: UInt16      = 1 << 5
+        static let home: UInt16           = 1 << 6
+        static let back: UInt16           = 1 << 7
+        static let brightnessUp: UInt16   = 1 << 8
+        static let brightnessDown: UInt16 = 1 << 9
+        static let search: UInt16         = 1 << 10
     }
 
     /// macOS CGKeyCode (ANSI) -> USB HID Keyboard/Keypad Usage ID
