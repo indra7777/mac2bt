@@ -8,6 +8,7 @@ final class MenuBarController: NSObject {
     private let onQuit: () -> Void
 
     private var statusItem: NSStatusItem?
+    private var menuBarLogo: NSImage?
     private let menu = NSMenu()
     private var refreshTimer: Timer?
 
@@ -37,8 +38,15 @@ final class MenuBarController: NSObject {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem = item
 
+        if let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "png"),
+           let img = NSImage(contentsOf: iconURL) {
+            img.size = NSSize(width: 18, height: 18)
+            img.isTemplate = false
+            menuBarLogo = img
+        }
+
         if let button = item.button {
-            button.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "Mac2BT")
+            button.image = menuBarLogo ?? NSImage(systemSymbolName: "keyboard", accessibilityDescription: "Mac2BT")
             button.toolTip = "Mac2BT — MacBook Keyboard & Trackpad for S25 FE"
         }
 
@@ -78,9 +86,13 @@ final class MenuBarController: NSObject {
         let trusted = AXIsProcessTrusted()
 
         if let button = statusItem?.button {
-            let symbol = phoneActive ? "keyboard.fill" : (btConnected ? "keyboard.badge.ellipsis" : "keyboard")
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Mac2BT")
-            button.alphaValue = trusted ? 1.0 : 0.6
+            if let logo = menuBarLogo {
+                button.image = logo
+            } else {
+                let symbol = phoneActive ? "keyboard.fill" : (btConnected ? "keyboard.badge.ellipsis" : "keyboard")
+                button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Mac2BT")
+            }
+            button.alphaValue = phoneActive ? 1.0 : (btConnected ? 0.92 : 0.72)
         }
 
         btStatusItem.title = btConnected

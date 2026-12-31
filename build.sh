@@ -4,9 +4,17 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_DIR="$ROOT_DIR/build/Mac2BT.app"
 BIN_DIR="$APP_DIR/Contents/MacOS"
+RES_DIR="$APP_DIR/Contents/Resources"
 
 rm -rf "$APP_DIR"
-mkdir -p "$BIN_DIR"
+mkdir -p "$BIN_DIR" "$RES_DIR"
+
+if [[ -f "$ROOT_DIR/Assets/AppIcon.icns" ]]; then
+  cp "$ROOT_DIR/Assets/AppIcon.icns" "$RES_DIR/AppIcon.icns"
+fi
+if [[ -f "$ROOT_DIR/Assets/AppIcon.png" ]]; then
+  cp "$ROOT_DIR/Assets/AppIcon.png" "$RES_DIR/AppIcon.png"
+fi
 
 echo "[BUILD] Compiling Mac2BT (arm64, Swift + IOBluetooth + CGEventTap)..."
 swiftc \
@@ -38,8 +46,10 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
     <string>Mac2BT</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.3.0</string>
+    <string>0.3.1</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>
