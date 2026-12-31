@@ -111,11 +111,11 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
         record.getHandle(&handle)
         print(String(format: "[OK] Published HID SDP   : handle 0x%08X (UUID 0x1124)", handle))
 
-        // 4. Arm IOBluetoothCoreBluetoothCoordinator's connectL2CAPCallback on paired phone(s)
-        //    Without calling openConnection() once, macOS 27's CBClassicPeer immediately closes
-        //    incoming PSM 0x11/0x13 channels with "No known channel with psm 17/19".
+        // 4. Prime IOBluetooth's internal connectL2CAPCallback on paired phone (proven v0.4.0 behavior)
+        //    Running openL2CAPChannelSync once on a background thread installs connectL2CAPCallback
+        //    so incoming PSM 0x11/0x13 connections from the S25 FE are accepted cleanly on macOS 27.
         DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            self?.armPairedPhoneCallbacks()
+            self?.connectToPairedPhone()
         }
         return true
     }
@@ -164,20 +164,9 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
         print("[STATUS] Interrupt (0x13) : \(intr)")
     }
 
-    /// Call openConnection() once on each paired phone entry so macOS 27 installs
-    /// connectL2CAPCallback on CBClassicPeer before incoming HID channels arrive.
-    func armPairedPhoneCallbacks(nameContains hint: String = "S25") {
-        let targets = retainedDevices.filter { ($0.name ?? "").localizedCaseInsensitiveContains(hint) }
-        for target in targets {
-            let r = target.openConnection(nil, withPageTimeout: 4000, authenticationRequired: false)
-            print(String(format: "[INFO] Armed ACL/callback for %@ (0x%08X, connected=%@)",
-                         target.nameOrAddress ?? "device", r, target.isConnected() ? "yes" : "no"))
-        }
-    }
-
     private var isConnectingOutgoing = false
 
-    /// Clean single-shot outgoing HID connect attempt (no infinite IOBluetooth retry loop)
+    /// Open HID channels using the proven v0.4.0 openL2CAPChannelSync path (never overwrites live channels).
     func connectToPairedPhone(nameContains hint: String = "S25") {
         if controlChannel != nil && interruptChannel != nil {
             print("[INFO] Already connected on both HID channels (0x11 & 0x13).")
@@ -197,22 +186,21 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
             retainedDevices.append(target)
         }
         isConnectingOutgoing = true
-        print("[INFO] Requesting HID channels to \(target.nameOrAddress ?? "device")...")
+        defer { isConnectingOutgoing = false }
+        print("[INFO] Opening HID channels to \(target.nameOrAddress ?? "device")...")
 
-        // Retain pending channels strongly on self so ARC never deallocates them mid-handshake!
-        let r1 = target.openL2CAPChannelAsync(&pendingControlChannel, withPSM: BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDControl), delegate: self)
-        print(String(format: "[INFO] Async Control (0x11)   result: 0x%08X", r1))
+        var ctrl: IOBluetoothL2CAPChannel?
+        let r1 = target.openL2CAPChannelSync(&ctrl, withPSM: BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDControl), delegate: self)
+        print(String(format: "[INFO] Outgoing Control (0x11)   result: 0x%08X", r1))
+        if r1 == kIOReturnSuccess, let ctrl = ctrl {
+            handleOpenedHIDChannel(ctrl)
+        }
 
-        // Open Interrupt channel slightly after Control per Bluetooth HID spec
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self, weak target] in
-            guard let self = self, let target = target else { return }
-            if self.interruptChannel == nil {
-                let r2 = target.openL2CAPChannelAsync(&self.pendingInterruptChannel, withPSM: BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDInterrupt), delegate: self)
-                print(String(format: "[INFO] Async Interrupt (0x13) result: 0x%08X", r2))
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
-                self?.isConnectingOutgoing = false
-            }
+        var intr: IOBluetoothL2CAPChannel?
+        let r2 = target.openL2CAPChannelSync(&intr, withPSM: BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDInterrupt), delegate: self)
+        print(String(format: "[INFO] Outgoing Interrupt (0x13) result: 0x%08X", r2))
+        if r2 == kIOReturnSuccess, let intr = intr {
+            handleOpenedHIDChannel(intr)
         }
     }
 
