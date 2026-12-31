@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Non-activating translucent floating pill shown briefly when focus switches MacBook <-> Phone.
+/// Non-activating translucent floating HUD pill for focus switches, connections, and setting changes.
 final class FocusHUD {
     static let shared = FocusHUD()
 
@@ -10,48 +10,61 @@ final class FocusHUD {
 
     func show(toPhone: Bool, deviceName: String = "S25 FE") {
         let title = toPhone ? "→ \(deviceName)" : "← MacBook"
+        let subtitle = toPhone ? "⌃⌥Esc to return" : nil
         let icon  = toPhone ? "iphone.gen3" : "laptopcomputer"
         let tint: Color = toPhone ? .blue : .secondary
-        showCustom(title: title, icon: icon, tint: tint)
+        if toPhone {
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        } else {
+            NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        }
+        showCustom(title: title, subtitle: subtitle, icon: icon, tint: tint)
     }
 
-    func showStatus(_ title: String, icon: String = "dot.radiowaves.left.and.right") {
-        showCustom(title: title, icon: icon, tint: .orange)
+    func showStatus(_ title: String, subtitle: String? = nil, icon: String = "dot.radiowaves.left.and.right", tint: Color = .orange) {
+        showCustom(title: title, subtitle: subtitle, icon: icon, tint: tint)
     }
 
-    private func showCustom(title: String, icon: String, tint: Color) {
+    private func showCustom(title: String, subtitle: String?, icon: String, tint: Color) {
         DispatchQueue.main.async { [weak self] in
-            self?.present(title: title, icon: icon, tint: tint)
+            self?.present(title: title, subtitle: subtitle, icon: icon, tint: tint)
         }
     }
 
-    private func present(title: String, icon: String, tint: Color) {
+    private func present(title: String, subtitle: String?, icon: String, tint: Color) {
         hideWorkItem?.cancel()
 
-        let view = HStack(spacing: 8) {
+        let view = HStack(spacing: 10) {
             Image(systemName: icon)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundColor(tint)
-            Text(title)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(.primary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.primary)
+                if let sub = subtitle {
+                    Text(sub)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(.secondary)
+                }
+            }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 18)
         .padding(.vertical, 10)
         .background(.ultraThinMaterial)
-        .cornerRadius(20)
+        .cornerRadius(22)
         .overlay(
-            RoundedRectangle(cornerRadius: 20)
-                .stroke(Color.white.opacity(0.2), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 22)
+                .stroke(Color.white.opacity(0.22), lineWidth: 1)
         )
-        .shadow(color: Color.black.opacity(0.22), radius: 10, x: 0, y: 4)
+        .shadow(color: Color.black.opacity(0.22), radius: 12, x: 0, y: 4)
 
         let hosting = NSHostingView(rootView: view)
-        hosting.frame = NSRect(x: 0, y: 0, width: 220, height: 48)
+        hosting.frame = NSRect(x: 0, y: 0, width: 260, height: 56)
 
         if window == nil {
             let win = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 220, height: 48),
+                contentRect: NSRect(x: 0, y: 0, width: 260, height: 56),
                 styleMask: [.borderless],
                 backing: .buffered,
                 defer: false
@@ -87,6 +100,6 @@ final class FocusHUD {
             })
         }
         hideWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.15, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.3, execute: work)
     }
 }

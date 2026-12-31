@@ -80,15 +80,22 @@ final class InputBridge {
             if self.pendingSwitchAfterConnect {
                 self.pendingSwitchAfterConnect = false
                 self.switchToPhone(reason: "auto-reconnected")
+            } else {
+                FocusHUD.shared.showStatus("Connected to \(self.server.connectedDeviceName)", icon: "checkmark.circle.fill", tint: .green)
             }
         }
         server.onHIDDisconnected = { [weak self] in
-            self?.switchToMac(reason: "Bluetooth disconnected")
+            if self?.isControllingPhone == true {
+                self?.switchToMac(reason: "Bluetooth disconnected")
+            } else if let name = self?.server.connectedDeviceName {
+                FocusHUD.shared.showStatus("\(name) Disconnected", icon: "wifi.slash", tint: .secondary)
+            }
         }
     }
 
     func cycleEdgeSide() {
         edgeSide = edgeSide.next()
+        FocusHUD.shared.showStatus("Edge-Push: \(edgeSide.rawValue.uppercased())", icon: "arrow.left.and.right.circle", tint: .blue)
         print("[INFO] Edge-push side set to: \(edgeSide.rawValue.uppercased())")
     }
 

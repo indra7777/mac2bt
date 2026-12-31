@@ -45,8 +45,17 @@ struct ControlWindowView: View {
                         .frame(width: 52, height: 52)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Mac2BT")
-                        .font(.system(size: 20, weight: .bold))
+                    HStack(spacing: 6) {
+                        Text("Mac2BT")
+                            .font(.system(size: 20, weight: .bold))
+                        Text("v\(Updater.currentVersion)")
+                            .font(.system(size: 10, weight: .semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.blue.opacity(0.15))
+                            .foregroundColor(.blue)
+                            .cornerRadius(6)
+                    }
                     Text("MacBook → \(state.selectedDeviceName)")
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
@@ -79,6 +88,20 @@ struct ControlWindowView: View {
             .padding(10)
             .background(Color.secondary.opacity(0.08))
             .cornerRadius(10)
+
+            if !state.btConnected {
+                HStack(spacing: 8) {
+                    Image(systemName: "hand.tap.fill")
+                        .foregroundColor(.blue)
+                    Text("Tap your MacBook name once on **\(state.selectedDeviceName)** Bluetooth settings to connect.")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+                .background(Color.blue.opacity(0.08))
+                .cornerRadius(8)
+            }
 
             if !state.permissionOK {
                 Button(action: onOpenPermissions) {
@@ -457,13 +480,20 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
 
     private func toggleNaturalScroll() {
         inputBridge.naturalScroll.toggle()
+        FocusHUD.shared.showStatus(
+            inputBridge.naturalScroll ? "Scroll: Natural" : "Scroll: Classic",
+            icon: "arrow.up.arrow.down.circle",
+            tint: .blue
+        )
         refresh()
     }
 
     private func cycleSpeed() {
         let speeds = [0.75, 1.0, 1.5, 2.0]
         let idx = speeds.firstIndex(where: { abs($0 - inputBridge.cursorSpeed) < 0.05 }) ?? 1
-        inputBridge.cursorSpeed = speeds[(idx + 1) % speeds.count]
+        let next = speeds[(idx + 1) % speeds.count]
+        inputBridge.cursorSpeed = next
+        FocusHUD.shared.showStatus(String(format: "Trackpad Speed: %.2gx", next), icon: "hare.fill", tint: .blue)
         refresh()
     }
 
