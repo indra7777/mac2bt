@@ -26,6 +26,9 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
         interruptChannel != nil
     }
 
+    var onHIDConnected: (() -> Void)?
+    var onHIDDisconnected: (() -> Void)?
+
     var connectedDeviceName: String {
         interruptChannel?.device?.name ?? activeDevice?.name ?? selectedDeviceName
     }
@@ -336,6 +339,9 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
             print(msg)
             NSLog("%@", msg)
             print("[OK] Ready! Try Ctrl+Opt+M, right edge-push, 'm' (wiggle), or 't' (type 'hi').")
+            DispatchQueue.main.async { [weak self] in
+                self?.onHIDConnected?()
+            }
         }
     }
 
@@ -378,6 +384,9 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
         } else if l2capChannel == interruptChannel {
             interruptChannel = nil
             print("[DISCONNECT] Interrupt channel (0x0013) closed")
+            DispatchQueue.main.async { [weak self] in
+                self?.onHIDDisconnected?()
+            }
         } else {
             print(String(format: "[DISCONNECT] PSM 0x%04X closed", psm))
         }

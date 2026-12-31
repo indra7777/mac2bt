@@ -25,6 +25,7 @@ final class InputBridge {
     private(set) var isRunning = false
     private(set) var isControllingPhone = false
     private(set) var edgeSide: EdgeSide = .right
+    private var pendingSwitchAfterConnect = false
 
     var cursorSpeed: Double {
         get {
@@ -72,6 +73,17 @@ final class InputBridge {
         }
         wsCenter.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
             self?.switchToMac(reason: "Screen locked/asleep")
+        }
+
+        server.onHIDConnected = { [weak self] in
+            guard let self = self else { return }
+            if self.pendingSwitchAfterConnect {
+                self.pendingSwitchAfterConnect = false
+                self.switchToPhone(reason: "auto-reconnected")
+            }
+        }
+        server.onHIDDisconnected = { [weak self] in
+            self?.switchToMac(reason: "Bluetooth disconnected")
         }
     }
 
@@ -168,9 +180,15 @@ final class InputBridge {
     func switchToPhone(reason: String) {
         guard !isControllingPhone else { return }
         guard server.isConnected else {
-            print("[WARNING] S25 FE is not connected on Bluetooth yet.")
+            pendingSwitchAfterConnect = true
+            FocusHUD.shared.showStatus("↻ Connecting \(server.selectedDeviceName)...")
+            print("[INFO] Not connected — auto-reconnecting to \(server.selectedDeviceName)...")
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                self?.server.connectToPairedPhone()
+            }
             return
         }
+        pendingSwitchAfterConnect = false
 
         frozenMacPoint = NSEvent.mouseLocation
         if let screen = NSScreen.main {

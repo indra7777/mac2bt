@@ -9,17 +9,24 @@ final class FocusHUD {
     private var hideWorkItem: DispatchWorkItem?
 
     func show(toPhone: Bool, deviceName: String = "S25 FE") {
-        DispatchQueue.main.async { [weak self] in
-            self?.present(toPhone: toPhone, deviceName: deviceName)
-        }
-    }
-
-    private func present(toPhone: Bool, deviceName: String) {
-        hideWorkItem?.cancel()
-
         let title = toPhone ? "→ \(deviceName)" : "← MacBook"
         let icon  = toPhone ? "iphone.gen3" : "laptopcomputer"
         let tint: Color = toPhone ? .blue : .secondary
+        showCustom(title: title, icon: icon, tint: tint)
+    }
+
+    func showStatus(_ title: String, icon: String = "dot.radiowaves.left.and.right") {
+        showCustom(title: title, icon: icon, tint: .orange)
+    }
+
+    private func showCustom(title: String, icon: String, tint: Color) {
+        DispatchQueue.main.async { [weak self] in
+            self?.present(title: title, icon: icon, tint: tint)
+        }
+    }
+
+    private func present(title: String, icon: String, tint: Color) {
+        hideWorkItem?.cancel()
 
         let view = HStack(spacing: 8) {
             Image(systemName: icon)
