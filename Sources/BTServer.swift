@@ -17,6 +17,8 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
     private var activeDevice: IOBluetoothDevice?
     private var controlChannel: IOBluetoothL2CAPChannel?
     private var interruptChannel: IOBluetoothL2CAPChannel?
+    private var pendingControlChannel: IOBluetoothL2CAPChannel?
+    private var pendingInterruptChannel: IOBluetoothL2CAPChannel?
     private var classRefreshTimer: Timer?
 
     var isConnected: Bool {
@@ -117,6 +119,8 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
 
         controlChannel?.close()
         interruptChannel?.close()
+        pendingControlChannel = nil
+        pendingInterruptChannel = nil
         controlChannel = nil
         interruptChannel = nil
         activeDevice = nil
@@ -177,16 +181,15 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
         isConnectingOutgoing = true
         print("[INFO] Requesting HID channels to \(target.nameOrAddress ?? "device")...")
 
-        var ctrl: IOBluetoothL2CAPChannel?
-        let r1 = target.openL2CAPChannelAsync(&ctrl, withPSM: BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDControl), delegate: self)
+        // Retain pending channels strongly on self so ARC never deallocates them mid-handshake!
+        let r1 = target.openL2CAPChannelAsync(&pendingControlChannel, withPSM: BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDControl), delegate: self)
         print(String(format: "[INFO] Async Control (0x11)   result: 0x%08X", r1))
 
         // Open Interrupt channel slightly after Control per Bluetooth HID spec
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self, weak target] in
             guard let self = self, let target = target else { return }
             if self.interruptChannel == nil {
-                var intr: IOBluetoothL2CAPChannel?
-                let r2 = target.openL2CAPChannelAsync(&intr, withPSM: BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDInterrupt), delegate: self)
+                let r2 = target.openL2CAPChannelAsync(&self.pendingInterruptChannel, withPSM: BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDInterrupt), delegate: self)
                 print(String(format: "[INFO] Async Interrupt (0x13) result: 0x%08X", r2))
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
@@ -248,6 +251,7 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
         if psm == BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDControl) {
             if controlChannel?.objectID == channel.objectID { return }
             controlChannel = channel
+            pendingControlChannel = nil
             let r = channel.setDelegate(self)
             let msg = String(format: "[CONNECT] Control channel (0x0011) opened by: %@ (delegate: 0x%08X)", deviceName, r)
             print(msg)
@@ -255,6 +259,8 @@ final class BTServer: NSObject, IOBluetoothL2CAPChannelDelegate {
         } else if psm == BluetoothL2CAPPSM(kBluetoothL2CAPPSMHIDInterrupt) {
             if interruptChannel?.objectID == channel.objectID { return }
             interruptChannel = channel
+            pendingInterruptChannel = nil
+            isConnectingOutgoing = false
             let r = channel.setDelegate(self)
             let msg = String(format: "[CONNECT] Interrupt channel (0x0013) opened by: %@ (delegate: 0x%08X)", deviceName, r)
             print(msg)
